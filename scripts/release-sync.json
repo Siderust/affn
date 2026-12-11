@@ -1,0 +1,35 @@
+{
+  "fields": [
+    {
+      "path": "Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$"
+    },
+    {
+      "path": "affn-derive/Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$",
+      "legacy_values": [
+        "0.12.0"
+      ]
+    },
+    {
+      "path": "Cargo.toml",
+      "pattern": "^affn-derive\\s*=\\s*\\{[^\\n]*version\\s*=\\s*\"(?P<version>\\d+\\.\\d+)\"",
+      "kind": "major_minor"
+    }
+  ],
+  "cargo_locks": [
+    {
+      "path": "Cargo.lock",
+      "packages": [
+        "affn",
+        "affn-derive"
+      ]
+    },
+    {
+      "path": "affn-derive/Cargo.lock",
+      "packages": [
+        "affn-derive"
+      ]
+    }
+  ]
+}
