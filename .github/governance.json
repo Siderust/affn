@@ -1,0 +1,8 @@
+{
+  "changelog": "CHANGELOG.md",
+  "version_fields": [
+    {"file": ".cz.toml", "pattern": "^version[[:space:]]*="},
+    {"file": "Cargo.toml", "pattern": "^[[:space:]]*(version|affn-derive)[[:space:]]*(\\.|=)"},
+    {"file": "affn-derive/Cargo.toml", "pattern": "^[[:space:]]*version[[:space:]]*(\\.|=)"}
+  ]
+}
