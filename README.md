@@ -182,11 +182,12 @@ Thin wrapper types that have one real storage field plus marker `PhantomData` us
 - `Translation3`
 - `Isometry3`
 
-These operators preserve the existing frame tag. When you intentionally rotate from one frame into another, retag the result explicitly with `reinterpret_frame`:
+These operators preserve the existing frame tag. For a passive change of basis, bind the supplied coordinate map to its source and destination with `FrameTransform`.
 
 ```rust
 use affn::cartesian::Position;
 use affn::ops::Rotation3;
+use affn::transform::FrameTransform;
 use affn::prelude::*;
 use affn::qtty::units::Meter;
 use affn::qtty::{DEG, M};
@@ -201,8 +202,9 @@ struct FrameB;
 struct Center;
 
 let pos_a = Position::<Center, FrameA, Meter>::new(1.0 * M, 0.0 * M, 0.0 * M);
-let rot = Rotation3::rz(90.0 * DEG);
-let pos_b = (rot * pos_a).reinterpret_frame::<FrameB>();
+let rot = Rotation3::rz((90.0 * DEG).to()).unwrap();
+let map = FrameTransform::<Center, FrameA, FrameB>::new(rot);
+let pos_b = map.apply(pos_a);
 
 assert!(pos_b.y().value() > 0.999);
 ```

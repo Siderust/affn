@@ -310,19 +310,11 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     /// are preserved unchanged; only the compile-time frame tag `F` is replaced
     /// by `F2`.
     ///
-    /// # When to use
-    ///
-    /// After applying a mathematical rotation (`Rotation3 * position`) whose
-    /// result carries the *original* frame tag, call this method to assign the
-    /// correct *target* frame tag.
-    ///
-    /// ```text
-    /// // Rotate from EclipticMeanJ2000 into ICRS coordinates:
-    /// let rotated = rot * pos_ecl;           // still tagged EclipticMeanJ2000
-    /// let pos_icrs = rotated.reinterpret_frame::<ICRS>(); // now tagged ICRS
-    /// ```
+    /// The caller must establish that the components already describe the
+    /// position in the destination frame. Use a typed frame transform for a
+    /// change of basis.
     #[inline]
-    pub fn reinterpret_frame<F2: ReferenceFrame>(self) -> Position<C, F2, U>
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Position<C, F2, U>
     where
         C::Params: Clone,
     {
@@ -381,14 +373,6 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
             .to_raw()
             .try_normalize()
             .map(super::Direction::from_xyz_unchecked)
-    }
-
-    /// Returns the direction, assuming non-zero distance from origin.
-    ///
-    /// Requires a finite, nonzero norm that is representable without intermediate underflow.
-    #[inline]
-    pub fn direction_unchecked(&self) -> super::Direction<F> {
-        super::Direction::from_xyz_unchecked(self.xyz.to_raw().normalize_unchecked())
     }
 
     /// Converts this Cartesian position to spherical coordinates.
@@ -721,9 +705,9 @@ mod tests {
     }
 
     #[test]
-    fn test_position_direction_unchecked_and_sub_displacement() {
+    fn test_position_direction_and_sub_displacement() {
         let pos = TestPos::new(0.0, 3.0, 4.0);
-        let dir = pos.direction_unchecked();
+        let dir = pos.direction().unwrap();
         assert!((dir.y() - 0.6).abs() < 1e-12);
         assert!((dir.z() - 0.8).abs() < 1e-12);
 

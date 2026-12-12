@@ -130,9 +130,11 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
         }
     }
 
+    /// Relabels metadata without changing coordinates. The caller must establish
+    /// that the components already use basis `F2`.
     #[inline]
     #[must_use]
-    pub fn reinterpret_frame<F2: ReferenceFrame>(self) -> Vector<F2, U> {
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Vector<F2, U> {
         Vector::new(self.x(), self.y())
     }
 }
@@ -239,9 +241,11 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
         Position::new_with_params(self.center_params.clone(), self.x().to(), self.y().to())
     }
 
+    /// Relabels metadata without changing coordinates. The caller must establish
+    /// that the components already use basis `F2`.
     #[inline]
     #[must_use]
-    pub fn reinterpret_frame<F2: ReferenceFrame>(self) -> Position<C, F2, U>
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Position<C, F2, U>
     where
         C::Params: Clone,
     {
@@ -614,11 +618,11 @@ mod tests {
     }
 
     #[test]
-    fn vector_reinterpret_frame() {
+    fn vector_relabel_frame_unchecked() {
         #[derive(Debug, Copy, Clone, ReferenceFrame)]
         struct OtherFrame;
         let v = Vector::<TestFrame, Meter>::new(1.0, 2.0);
-        let v2: Vector<OtherFrame, Meter> = v.reinterpret_frame();
+        let v2: Vector<OtherFrame, Meter> = v.relabel_frame_unchecked();
         assert_eq!(v2.x(), Quantity::<Meter>::new(1.0));
     }
 
@@ -652,11 +656,11 @@ mod tests {
     }
 
     #[test]
-    fn position_reinterpret_frame() {
+    fn position_relabel_frame_unchecked() {
         #[derive(Debug, Copy, Clone, ReferenceFrame)]
         struct OtherFrame;
         let p = Position::<TestCenter, TestFrame, Meter>::new(1.0, 2.0);
-        let p2: Position<TestCenter, OtherFrame, Meter> = p.reinterpret_frame();
+        let p2: Position<TestCenter, OtherFrame, Meter> = p.relabel_frame_unchecked();
         assert_eq!(p2.x(), Quantity::<Meter>::new(1.0));
     }
 

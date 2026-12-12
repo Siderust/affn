@@ -86,18 +86,8 @@ use qtty::Transcendental;
 /// This type is `#[repr(transparent)]` over `XYZ<f64>`, ensuring no runtime
 /// overhead compared to raw `Vector3<f64>`.
 ///
-/// # Renormalization Policy
-///
-/// The `Mul<Direction>` implementation for [`crate::Rotation3`] uses
-/// [`Direction::new_unchecked`] internally and does **not** auto-renormalize
-/// the result. A single rotation preserves the unit-norm invariant to within
-/// machine epsilon, but long composition chains
-/// (`r_n * ... * r_2 * r_1 * dir`) accumulate floating-point error and the
-/// magnitude will drift away from `1.0`. For pipelines that apply many
-/// rotations in sequence (e.g. integrators, repeated frame transforms),
-/// call [`renormalize`](Self::renormalize) or
-/// [`renormalized`](Self::renormalized) periodically to restore the
-/// invariant.
+/// Applying a rotation normalizes the resulting components to remove residual
+/// norm error from the rotation matrix.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
 pub struct Direction<F: ReferenceFrame> {
@@ -180,7 +170,7 @@ impl<F: ReferenceFrame> Direction<F> {
     /// # Safety
     /// The caller must ensure the components form a unit vector.
     #[inline]
-    pub fn new_unchecked(x: f64, y: f64, z: f64) -> Self {
+    pub(crate) fn new_unchecked(x: f64, y: f64, z: f64) -> Self {
         Self::from_xyz_unchecked(XYZ::new(x, y, z))
     }
 }
@@ -240,10 +230,10 @@ impl<F: ReferenceFrame> Direction<F> {
     /// This is a **zero-cost** operation: the unit-vector components are
     /// preserved unchanged; only the compile-time frame tag is replaced.
     ///
-    /// Use after applying a mathematical rotation whose result still carries
-    /// the original frame tag.
+    /// The caller must establish that the components already use basis `F2`.
+    /// This operation changes metadata only.
     #[inline]
-    pub fn reinterpret_frame<F2: ReferenceFrame>(self) -> Direction<F2> {
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Direction<F2> {
         Direction::new_unchecked(self.x(), self.y(), self.z())
     }
 }

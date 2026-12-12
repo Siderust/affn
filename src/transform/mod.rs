@@ -210,14 +210,14 @@ mod compose;
 
 pub use compose::ComposeAfter;
 
-use crate::cartesian::Position;
+use crate::cartesian::{Position, Vector};
 use crate::centers::{AffineCenter, ReferenceCenter};
 use crate::frames::ReferenceFrame;
 use crate::ops::{Isometry3, Rotation3, Translation3};
 use core::marker::PhantomData;
 use core::ops::Mul;
 use qtty::length::LengthUnit;
-use qtty::Quantity;
+use qtty::{Quantity, Unit};
 
 /// Phantom carrier for the four reference-system tags on [`Transform`].
 ///
@@ -321,7 +321,11 @@ where
     F1: ReferenceFrame,
     F2: ReferenceFrame,
 {
-    /// Frame-only transform: same center `C`, rotation `F1 → F2`.
+    /// Passive column-coordinate map from basis `F1` to basis `F2`, at center `C`.
+    ///
+    /// The caller supplies the matrix whose columns are the source basis axes
+    /// expressed in the destination basis. Both bases must have the same
+    /// handedness. A rotation representing the opposite map must be inverted.
     ///
     /// Call as `Transform::<C, F1, C, F2, Rotation3>::new(op)` (or bind to a
     /// [`FrameTransform`] alias) so the compiler selects this constructor.
@@ -388,7 +392,23 @@ where
     where
         C::Params: Clone,
     {
-        (self.op * pos).reinterpret_frame()
+        let [x, y, z] = self
+            .op
+            .apply_array([pos.x().value(), pos.y().value(), pos.z().value()]);
+        Position::new_with_params(pos.center_params().clone(), x, y, z)
+    }
+
+    /// Changes the basis of a free vector from `F1` to `F2` and preserves its unit.
+    ///
+    /// Coordinate derivatives in moving frames require the derivative of the
+    /// basis map and, where applicable, the velocity of the destination origin.
+    #[inline]
+    #[must_use]
+    pub fn apply_vector<U: Unit>(self, vector: Vector<F1, U>) -> Vector<F2, U> {
+        let [x, y, z] =
+            self.op
+                .apply_array([vector.x().value(), vector.y().value(), vector.z().value()]);
+        Vector::new(x, y, z)
     }
 
     /// Returns the inverse frame transform (`F2 → F1`, same center).
@@ -607,6 +627,22 @@ mod tests {
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
         let out = tf.apply(pos);
         assert_xyz_eq(&out, 0.0, 1.0, 0.0);
+    }
+
+    #[test]
+    fn active_rotation_and_passive_basis_map() {
+        let turn = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
+        let vector = Vector::<FrameA, Meter>::new(1.0, 0.0, 0.0);
+        let active: Vector<FrameA, Meter> = turn.apply_vec(vector);
+        assert!(active.x().value().abs() < EPSILON);
+        assert!((active.y().value() - 1.0).abs() < EPSILON);
+
+        // Destination axes are actively turned +90 degrees. Their passive
+        // coordinate map is the transpose of that rotation.
+        let map = FrameTransform::<CenterA, FrameA, FrameB>::new(turn.inverse());
+        let passive: Vector<FrameB, Meter> = map.apply_vector(vector);
+        assert!(passive.x().value().abs() < EPSILON);
+        assert!((passive.y().value() + 1.0).abs() < EPSILON);
     }
 
     #[test]

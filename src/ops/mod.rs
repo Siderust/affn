@@ -30,8 +30,8 @@
 //! | `Vector<F, U>` | `Vector<F, U>` | Rotate a free vector (rotation only) |
 //! | `Direction<F>` | `Direction<F>` | Rotate a unit direction (rotation only) |
 //!
-//! Frame and center tags are preserved; the caller is responsible for
-//! reinterpreting them after a transform (see [`Position::reinterpret_frame`]).
+//! These operators preserve frame and center tags. Use a typed
+//! [reference transform](crate::transform) to change the reference context.
 //!
 //! **Note**: translations apply to affine points (positions), not to free vectors
 //! like directions.
@@ -289,9 +289,10 @@ impl<F: ReferenceFrame> core::ops::Mul<Direction<F>> for Rotation3 {
 
     #[inline]
     fn mul(self, rhs: Direction<F>) -> Direction<F> {
-        let [x, y, z] = self.apply_array([rhs.x(), rhs.y(), rhs.z()]);
-        // Rotation preserves norm → result is still unit-length.
-        Direction::new_unchecked(x, y, z)
+        let rotated = self.apply_xyz(crate::cartesian::XYZ::from_array(rhs.as_array()));
+        // A proper rotation maps a unit direction to a finite, nonzero vector
+        // close to unit length. Remove the residual from matrix rounding.
+        Direction::from_xyz_unchecked(rotated.normalize_unchecked())
     }
 }
 
