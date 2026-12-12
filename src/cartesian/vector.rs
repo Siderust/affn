@@ -157,11 +157,9 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// via `qtty::Quantity::to`.
     #[inline]
     pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Vector<F, U2> {
-        Vector::<F, U2>::new(
-            self.x().to::<U2>(),
-            self.y().to::<U2>(),
-            self.z().to::<U2>(),
-        )
+        Vector::from_xyz(XYZ::from_array(crate::components::to_unit(
+            *self.as_array(),
+        )))
     }
 
     /// Reinterprets this vector as belonging to a different reference frame.
@@ -191,7 +189,10 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// Scales the vector by a scalar factor.
     #[inline]
     pub fn scale(&self, factor: f64) -> Self {
-        Self::from_xyz(XYZ::from_raw(self.xyz.to_raw().scale(factor)))
+        Self::from_xyz(XYZ::from_array(crate::components::scale(
+            *self.as_array(),
+            factor,
+        )))
     }
 
     /// Returns the negation of this vector.

@@ -348,7 +348,8 @@ impl<F: ReferenceFrame> Direction<F> {
         if mag < f64::MIN_POSITIVE {
             None
         } else {
-            Some(Self::new_unit(x / mag, y / mag))
+            let [x, y] = crate::components::divide([x, y], mag);
+            Some(Self::new_unit(x, y))
         }
     }
 

@@ -1,3 +1,20 @@
+//! Dimensionality and affine kind are checked independently.
+//!
+//! ```compile_fail
+//! use affn::algebra::{Point2, Vector3};
+//! use qtty::units::Meter;
+//! let point = Point2::<(), Meter>::new(1.0, 2.0);
+//! let offset = Vector3::<(), Meter>::new(3.0, 4.0, 5.0);
+//! let _ = point + offset;
+//! ```
+//!
+//! ```compile_fail
+//! use affn::algebra::Point2;
+//! use qtty::units::Meter;
+//! let point = Point2::<(), Meter>::new(1.0, 2.0);
+//! let _ = point + point;
+//! ```
+//!
 //! Dimension-generic affine algebra primitives.
 //!
 //! This module contains the domain-neutral algebra underneath coordinate
@@ -117,14 +134,14 @@ impl<Sp: Space, U: Unit, const N: usize> Vector<Sp, U, N> {
     #[inline]
     #[must_use]
     pub fn scale(self, factor: f64) -> Self {
-        Self::from_components(self.components.map(|c| scaled(c, factor)))
+        Self::from_components(crate::components::scale(self.components, factor))
     }
 
     /// Converts this vector to another unit of the same dimension.
     #[inline]
     #[must_use]
     pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Vector<Sp, U2, N> {
-        Vector::from_components(self.components.map(|c| c.to::<U2>()))
+        Vector::from_components(crate::components::to_unit(self.components))
     }
 }
 
@@ -178,7 +195,7 @@ impl<Sp: Space, U: Unit, const N: usize> Point<Sp, U, N> {
     #[inline]
     #[must_use]
     pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Point<Sp, U2, N> {
-        Point::from_coordinates(self.coordinates.map(|c| c.to::<U2>()))
+        Point::from_coordinates(crate::components::to_unit(self.coordinates))
     }
 }
 
@@ -332,9 +349,7 @@ impl<Sp: Space, U: Unit, const N: usize> Add for Vector<Sp, U, N> {
 
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
-        Self::from_components(core::array::from_fn(|i| {
-            self.components[i] + rhs.components[i]
-        }))
+        Self::from_components(crate::components::add(self.components, rhs.components))
     }
 }
 
@@ -347,9 +362,7 @@ impl<Sp: Space, U: Unit, const N: usize> Sub for Vector<Sp, U, N> {
 
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
-        Self::from_components(core::array::from_fn(|i| {
-            self.components[i] - rhs.components[i]
-        }))
+        Self::from_components(crate::components::sub(self.components, rhs.components))
     }
 }
 
@@ -362,7 +375,7 @@ impl<Sp: Space, U: Unit, const N: usize> Neg for Vector<Sp, U, N> {
 
     #[inline]
     fn neg(self) -> Self::Output {
-        Self::from_components(self.components.map(|c| -c))
+        Self::from_components(crate::components::neg(self.components))
     }
 }
 
@@ -375,9 +388,7 @@ impl<Sp: Space, U: Unit, const N: usize> Sub for Point<Sp, U, N> {
 
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
-        Vector::from_components(core::array::from_fn(|i| {
-            self.coordinates[i] - rhs.coordinates[i]
-        }))
+        Vector::from_components(crate::components::sub(self.coordinates, rhs.coordinates))
     }
 }
 
@@ -390,9 +401,7 @@ impl<Sp: Space, U: Unit, const N: usize> Add<Vector<Sp, U, N>> for Point<Sp, U, 
 
     #[inline]
     fn add(self, rhs: Vector<Sp, U, N>) -> Self::Output {
-        Self::from_coordinates(core::array::from_fn(|i| {
-            self.coordinates[i] + rhs.components[i]
-        }))
+        Self::from_coordinates(crate::components::add(self.coordinates, rhs.components))
     }
 }
 
@@ -405,9 +414,7 @@ impl<Sp: Space, U: Unit, const N: usize> Sub<Vector<Sp, U, N>> for Point<Sp, U, 
 
     #[inline]
     fn sub(self, rhs: Vector<Sp, U, N>) -> Self::Output {
-        Self::from_coordinates(core::array::from_fn(|i| {
-            self.coordinates[i] - rhs.components[i]
-        }))
+        Self::from_coordinates(crate::components::sub(self.coordinates, rhs.components))
     }
 }
 
