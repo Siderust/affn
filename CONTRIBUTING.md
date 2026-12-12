@@ -1,16 +1,11 @@
-# Contributing
+# Contributing to affn
 
-Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) in English, with optional scopes and breaking-change markers. Preserve the PR title and meaningful body when squash merging.
+Use English [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commits and PR titles. Fill in the organization PR template with the motivation, validation evidence, and any breaking changes or migration steps.
 
-Install `uv tool install commitizen==4.20.1` and use `cz commit` locally. CI validates PR titles.
+Initialize the pinned DevOps submodule with `git submodule update --init --recursive`. Follow the [shared release guide](https://github.com/Siderust/DevOps/blob/160b72eb96fab4abb2ef6f02832a91d0f42786c1/README.md#local-development-and-releases) to install Commitizen, rehearse a release, and recover a partial publication. Use Rust and Cargo 1.99.0 for release preparation.
 
-Commitizen is the sole supported release-version and changelog generator. Do not edit release version fields or generated changelog sections manually. From a clean release branch with all tags:
+Commitizen stores the release version in `.cz.toml` and updates the root crate version in `Cargo.toml`. Its pre-bump hook applies the new version to `affn-derive` and the internal dependency requirement, then delegates lockfile synchronization to DevOps. Cargo uses the root workspace lockfile even when invoked with the derive manifest. Both crates share a version starting with the first release prepared with this workflow.
 
-```sh
-cz bump --dry-run --check-consistency
-cz bump --yes --check-consistency
-```
+The publication workflow accepts tags on `main` and publishes `affn-derive` and `affn` in Cargo dependency order. Configure the protected `crates-io` environment with reviewers, release tag access, and access from `main` for recovery. Store the scoped `CRATES_IO_TOKEN` in that environment. To recover a partial publication, dispatch from `main` with the original tag, the release commit SHA, and the still-missing package names.
 
-The hook synchronizes explicitly registered workspace manifests, internal dependency constraints, local lockfiles and release metadata to the version chosen by Commitizen. Review the release commit and run the existing release checks before publishing the local tag. If squash merging, recreate the tag on the validated merged commit using `cz version --project --tag`. Existing publication and validation workflows remain in force. Pre-1.0 breaking changes use minor increments.
-
-The first Commitizen release aligns affn-derive with the main crate release version; subsequent releases use the same version for both crates. The existing publisher still checks the registry and publishes in dependency order.
+Integrate with a merge commit whose subject matches the Conventional Commit PR title. For release PRs, preserve the original Commitizen commit so its tag resolves to a commit on `main`.
