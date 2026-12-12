@@ -19,3 +19,9 @@ sed -i -E 's/^version = "[^"]+"$/version = "'"$next"'"/' affn-derive/Cargo.toml
 sed -i -E 's/^(affn-derive = \{ version = ")[^"]+(", path = "affn-derive" \})$/\1'"$next"'\2/' Cargo.toml
 git add -- affn-derive/Cargo.toml
 bash .github/devops/scripts/sync-cargo-lockfiles.sh
+
+# This first synchronized release leaves the normal bumps entirely to Commitizen.
+sed -i 's|^version_files = .*|version_files = ["Cargo.toml:^version = ", "Cargo.toml:^affn-derive = ", "affn-derive/Cargo.toml:^version = "]|;
+    s|^pre_bump_hooks = .*|pre_bump_hooks = ["bash .github/devops/scripts/sync-cargo-lockfiles.sh"]|' .cz.toml
+git add -- .cz.toml
+git rm -- scripts/sync-release-versions.sh
