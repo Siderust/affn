@@ -5,7 +5,7 @@
 
 use core::ops::{Add, Mul, Neg, Sub};
 
-use qtty::{Quantity, Unit};
+use qtty::{Quantity, Real, Scalar, Unit};
 
 #[inline]
 pub(crate) fn add<T: Copy + Add<Output = T>, const N: usize>(lhs: [T; N], rhs: [T; N]) -> [T; N] {
@@ -23,24 +23,27 @@ pub(crate) fn neg<T: Neg, const N: usize>(values: [T; N]) -> [T::Output; N] {
 }
 
 #[inline]
-pub(crate) fn scale<T: Mul<f64>, const N: usize>(values: [T; N], factor: f64) -> [T::Output; N] {
+pub(crate) fn scale<S: Copy, T: Mul<S>, const N: usize>(
+    values: [T; N],
+    factor: S,
+) -> [T::Output; N] {
     values.map(|value| value * factor)
 }
 
 #[inline]
-pub(crate) fn to_unit<U: Unit, V: Unit<Dim = U::Dim>, const N: usize>(
-    values: [Quantity<U>; N],
-) -> [Quantity<V>; N] {
+pub(crate) fn to_unit<U: Unit, V: Unit<Dim = U::Dim>, S: Real, const N: usize>(
+    values: [Quantity<U, S>; N],
+) -> [Quantity<V, S>; N] {
     values.map(Quantity::to::<V>)
 }
 
 #[inline]
-pub(crate) fn dot<const N: usize>(lhs: [f64; N], rhs: [f64; N]) -> f64 {
+pub(crate) fn dot<S: Scalar, const N: usize>(lhs: [S; N], rhs: [S; N]) -> S {
     lhs.into_iter()
         .zip(rhs)
         .map(|(a, b)| a * b)
         .reduce(|sum, product| sum + product)
-        .unwrap_or(0.0)
+        .unwrap_or(S::ZERO)
 }
 
 /// Divides components directly to preserve the calling operation's norm and

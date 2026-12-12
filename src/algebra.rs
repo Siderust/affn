@@ -7,6 +7,16 @@
 //! let offset = Vector3::<(), Meter>::new(3.0, 4.0, 5.0);
 //! let _ = point + offset;
 //! ```
+//! Integer representations support typed storage and access. Arithmetic and unit
+//! conversion require a qtty real scalar.
+//!
+//! ```compile_fail
+//! use affn::algebra::Point2;
+//! use qtty::units::Meter;
+//! let point = Point2::<(), Meter, u32>::from_values([0, 1]);
+//! let _ = point - point;
+//! ```
+//!
 //!
 //! ```compile_fail
 //! use affn::algebra::Point2;
@@ -38,7 +48,7 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::{Add, Neg, Sub};
 
-use qtty::{Quantity, Unit};
+use qtty::{Quantity, Real, Scalar, Unit, UnitMul};
 
 /// Marker trait for an affine space or coordinate axis.
 ///
@@ -55,8 +65,8 @@ impl Space for () {}
 /// translate points.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
-pub struct Vector<Sp: Space, U: Unit, const N: usize> {
-    components: [Quantity<U>; N],
+pub struct Vector<Sp: Space, U: Unit, const N: usize, S: Scalar = f64> {
+    components: [Quantity<U, S>; N],
     _space: PhantomData<Sp>,
 }
 
@@ -67,35 +77,35 @@ pub struct Vector<Sp: Space, U: Unit, const N: usize> {
 /// not support point-plus-point arithmetic.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
-pub struct Point<Sp: Space, U: Unit, const N: usize> {
-    coordinates: [Quantity<U>; N],
+pub struct Point<Sp: Space, U: Unit, const N: usize, S: Scalar = f64> {
+    coordinates: [Quantity<U, S>; N],
     _space: PhantomData<Sp>,
 }
 
 /// One-dimensional affine point.
-pub type Point1<Sp, U> = Point<Sp, U, 1>;
+pub type Point1<Sp, U, S = f64> = Point<Sp, U, 1, S>;
 /// Two-dimensional affine point.
-pub type Point2<Sp, U> = Point<Sp, U, 2>;
+pub type Point2<Sp, U, S = f64> = Point<Sp, U, 2, S>;
 /// Three-dimensional affine point.
-pub type Point3<Sp, U> = Point<Sp, U, 3>;
+pub type Point3<Sp, U, S = f64> = Point<Sp, U, 3, S>;
 
 /// One-dimensional free vector.
-pub type Vector1<Sp, U> = Vector<Sp, U, 1>;
+pub type Vector1<Sp, U, S = f64> = Vector<Sp, U, 1, S>;
 /// Two-dimensional free vector.
-pub type Vector2<Sp, U> = Vector<Sp, U, 2>;
+pub type Vector2<Sp, U, S = f64> = Vector<Sp, U, 2, S>;
 /// Three-dimensional free vector.
-pub type Vector3<Sp, U> = Vector<Sp, U, 3>;
+pub type Vector3<Sp, U, S = f64> = Vector<Sp, U, 3, S>;
 
 #[inline]
 fn scaled<U: Unit>(value: Quantity<U>, factor: f64) -> Quantity<U> {
     value * factor
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Vector<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
     /// Creates a vector from typed components.
     #[inline]
     #[must_use]
-    pub const fn from_components(components: [Quantity<U>; N]) -> Self {
+    pub const fn from_components(components: [Quantity<U, S>; N]) -> Self {
         Self {
             components,
             _space: PhantomData,
@@ -105,58 +115,95 @@ impl<Sp: Space, U: Unit, const N: usize> Vector<Sp, U, N> {
     /// Creates a vector from raw scalar values in unit `U`.
     #[inline]
     #[must_use]
-    pub fn from_values(values: [f64; N]) -> Self {
+    pub fn from_values(values: [S; N]) -> Self {
         Self::from_components(values.map(Quantity::new))
     }
 
     /// Returns the typed components.
     #[inline]
     #[must_use]
-    pub const fn components(self) -> [Quantity<U>; N] {
+    pub const fn components(self) -> [Quantity<U, S>; N] {
         self.components
     }
 
     /// Returns a reference to the typed components.
     #[inline]
     #[must_use]
-    pub const fn as_components(&self) -> &[Quantity<U>; N] {
+    pub const fn as_components(&self) -> &[Quantity<U, S>; N] {
         &self.components
     }
 
     /// Returns one component by index.
     #[inline]
     #[must_use]
-    pub fn component(&self, index: usize) -> Quantity<U> {
+    pub fn component(&self, index: usize) -> Quantity<U, S> {
         self.components[index]
     }
 
     /// Scales this vector by a dimensionless scalar.
     #[inline]
     #[must_use]
-    pub fn scale(self, factor: f64) -> Self {
+    pub fn scale(self, factor: S) -> Self
+    where
+        S: Real,
+    {
         Self::from_components(crate::components::scale(self.components, factor))
+    }
+
+    /// Computes the inner product in the product unit chosen by qtty.
+    ///
+    /// Both vectors retain their scalar precision throughout the calculation.
+    /// Returns an error for non-finite inputs or if native multiplication and
+    /// accumulation yield a non-finite result. Intermediate overflow can
+    /// therefore fail even if the exact inner product would fit.
+    #[inline]
+    pub fn try_dot<V>(
+        self,
+        rhs: Vector<Sp, V, N, S>,
+    ) -> Result<Quantity<<U as UnitMul<V>>::Output, S>, crate::NumericalError>
+    where
+        S: Real,
+        V: Unit,
+        U: UnitMul<V>,
+    {
+        if !self.components.iter().all(|value| value.is_finite())
+            || !rhs.components.iter().all(|value| value.is_finite())
+        {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        let result = crate::components::dot(
+            self.components.map(Quantity::value),
+            rhs.components.map(Quantity::value),
+        );
+        if !result.is_finite() {
+            return Err(crate::NumericalError::OutOfRange);
+        }
+        Ok(Quantity::new(result))
     }
 
     /// Converts this vector to another unit of the same dimension.
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Vector<Sp, U2, N> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Vector<Sp, U2, N, S>
+    where
+        S: Real,
+    {
         Vector::from_components(crate::components::to_unit(self.components))
     }
 }
 
-impl<Sp: Space, U: Unit, const N: usize> PartialEq for Vector<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> PartialEq for Vector<Sp, U, N, S> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
         self.components == other.components
     }
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Point<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Point<Sp, U, N, S> {
     /// Creates a point from typed coordinates.
     #[inline]
     #[must_use]
-    pub const fn from_coordinates(coordinates: [Quantity<U>; N]) -> Self {
+    pub const fn from_coordinates(coordinates: [Quantity<U, S>; N]) -> Self {
         Self {
             coordinates,
             _space: PhantomData,
@@ -166,185 +213,188 @@ impl<Sp: Space, U: Unit, const N: usize> Point<Sp, U, N> {
     /// Creates a point from raw scalar values in unit `U`.
     #[inline]
     #[must_use]
-    pub fn from_values(values: [f64; N]) -> Self {
+    pub fn from_values(values: [S; N]) -> Self {
         Self::from_coordinates(values.map(Quantity::new))
     }
 
     /// Returns the typed coordinates.
     #[inline]
     #[must_use]
-    pub const fn coordinates(self) -> [Quantity<U>; N] {
+    pub const fn coordinates(self) -> [Quantity<U, S>; N] {
         self.coordinates
     }
 
     /// Returns a reference to the typed coordinates.
     #[inline]
     #[must_use]
-    pub const fn as_coordinates(&self) -> &[Quantity<U>; N] {
+    pub const fn as_coordinates(&self) -> &[Quantity<U, S>; N] {
         &self.coordinates
     }
 
     /// Returns one coordinate by index.
     #[inline]
     #[must_use]
-    pub fn coordinate(&self, index: usize) -> Quantity<U> {
+    pub fn coordinate(&self, index: usize) -> Quantity<U, S> {
         self.coordinates[index]
     }
 
     /// Converts this point to another unit of the same dimension.
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Point<Sp, U2, N> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Point<Sp, U2, N, S>
+    where
+        S: Real,
+    {
         Point::from_coordinates(crate::components::to_unit(self.coordinates))
     }
 }
 
-impl<Sp: Space, U: Unit, const N: usize> PartialEq for Point<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> PartialEq for Point<Sp, U, N, S> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
         self.coordinates == other.coordinates
     }
 }
 
-impl<Sp: Space, U: Unit> Vector1<Sp, U> {
+impl<Sp: Space, U: Unit, S: Scalar> Vector1<Sp, U, S> {
     /// Creates a one-dimensional vector.
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T) -> Self {
         Self::from_components([x.into()])
     }
 
     /// Returns the x component.
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.components[0]
     }
 }
 
-impl<Sp: Space, U: Unit> Point1<Sp, U> {
+impl<Sp: Space, U: Unit, S: Scalar> Point1<Sp, U, S> {
     /// Creates a one-dimensional point.
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T) -> Self {
         Self::from_coordinates([x.into()])
     }
 
     /// Returns the x coordinate.
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.coordinates[0]
     }
 }
 
-impl<Sp: Space, U: Unit> Vector2<Sp, U> {
+impl<Sp: Space, U: Unit, S: Scalar> Vector2<Sp, U, S> {
     /// Creates a two-dimensional vector from `(x, y)`.
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T) -> Self {
         Self::from_components([x.into(), y.into()])
     }
 
     /// Returns the x component.
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.components[0]
     }
 
     /// Returns the y component.
     #[inline]
     #[must_use]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.components[1]
     }
 }
 
-impl<Sp: Space, U: Unit> Point2<Sp, U> {
+impl<Sp: Space, U: Unit, S: Scalar> Point2<Sp, U, S> {
     /// Creates a two-dimensional point from `(x, y)`.
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T) -> Self {
         Self::from_coordinates([x.into(), y.into()])
     }
 
     /// Returns the x coordinate.
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.coordinates[0]
     }
 
     /// Returns the y coordinate.
     #[inline]
     #[must_use]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.coordinates[1]
     }
 }
 
-impl<Sp: Space, U: Unit> Vector3<Sp, U> {
+impl<Sp: Space, U: Unit, S: Scalar> Vector3<Sp, U, S> {
     /// Creates a three-dimensional vector from `(x, y, z)`.
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T, z: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T, z: T) -> Self {
         Self::from_components([x.into(), y.into(), z.into()])
     }
 
     /// Returns the x component.
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.components[0]
     }
 
     /// Returns the y component.
     #[inline]
     #[must_use]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.components[1]
     }
 
     /// Returns the z component.
     #[inline]
     #[must_use]
-    pub fn z(&self) -> Quantity<U> {
+    pub fn z(&self) -> Quantity<U, S> {
         self.components[2]
     }
 }
 
-impl<Sp: Space, U: Unit> Point3<Sp, U> {
+impl<Sp: Space, U: Unit, S: Scalar> Point3<Sp, U, S> {
     /// Creates a three-dimensional point from `(x, y, z)`.
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T, z: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T, z: T) -> Self {
         Self::from_coordinates([x.into(), y.into(), z.into()])
     }
 
     /// Returns the x coordinate.
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.coordinates[0]
     }
 
     /// Returns the y coordinate.
     #[inline]
     #[must_use]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.coordinates[1]
     }
 
     /// Returns the z coordinate.
     #[inline]
     #[must_use]
-    pub fn z(&self) -> Quantity<U> {
+    pub fn z(&self) -> Quantity<U, S> {
         self.coordinates[2]
     }
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Add for Vector<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Real> Add for Vector<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
@@ -354,10 +404,10 @@ impl<Sp: Space, U: Unit, const N: usize> Add for Vector<Sp, U, N> {
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize] Add, add for Vector<Sp, U, N>, Vector<Sp, U, N>
+    impl[Sp: Space, U: Unit, const N: usize, S: Real] Add, add for Vector<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Sub for Vector<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub for Vector<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
@@ -367,10 +417,10 @@ impl<Sp: Space, U: Unit, const N: usize> Sub for Vector<Sp, U, N> {
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize] Sub, sub for Vector<Sp, U, N>, Vector<Sp, U, N>
+    impl[Sp: Space, U: Unit, const N: usize, S: Real] Sub, sub for Vector<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Neg for Vector<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Real + Neg<Output = S>> Neg for Vector<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
@@ -380,11 +430,11 @@ impl<Sp: Space, U: Unit, const N: usize> Neg for Vector<Sp, U, N> {
 }
 
 forward_ref_unop! {
-    impl[Sp: Space, U: Unit, const N: usize] Neg, neg for Vector<Sp, U, N>
+    impl[Sp: Space, U: Unit, const N: usize, S: Real + Neg<Output = S>] Neg, neg for Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Sub for Point<Sp, U, N> {
-    type Output = Vector<Sp, U, N>;
+impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub for Point<Sp, U, N, S> {
+    type Output = Vector<Sp, U, N, S>;
 
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
@@ -393,33 +443,33 @@ impl<Sp: Space, U: Unit, const N: usize> Sub for Point<Sp, U, N> {
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize] Sub, sub for Point<Sp, U, N>, Point<Sp, U, N>
+    impl[Sp: Space, U: Unit, const N: usize, S: Real] Sub, sub for Point<Sp, U, N, S>, Point<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Add<Vector<Sp, U, N>> for Point<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Real> Add<Vector<Sp, U, N, S>> for Point<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
-    fn add(self, rhs: Vector<Sp, U, N>) -> Self::Output {
+    fn add(self, rhs: Vector<Sp, U, N, S>) -> Self::Output {
         Self::from_coordinates(crate::components::add(self.coordinates, rhs.components))
     }
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize] Add, add for Point<Sp, U, N>, Vector<Sp, U, N>
+    impl[Sp: Space, U: Unit, const N: usize, S: Real] Add, add for Point<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize> Sub<Vector<Sp, U, N>> for Point<Sp, U, N> {
+impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub<Vector<Sp, U, N, S>> for Point<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
-    fn sub(self, rhs: Vector<Sp, U, N>) -> Self::Output {
+    fn sub(self, rhs: Vector<Sp, U, N, S>) -> Self::Output {
         Self::from_coordinates(crate::components::sub(self.coordinates, rhs.components))
     }
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize] Sub, sub for Point<Sp, U, N>, Vector<Sp, U, N>
+    impl[Sp: Space, U: Unit, const N: usize, S: Real] Sub, sub for Point<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
 #[inline]
