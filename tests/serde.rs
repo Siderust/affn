@@ -117,7 +117,7 @@ fn test_vector_with_compound_unit_serde_roundtrip() {
 
 #[test]
 fn test_cartesian_direction_serde_roundtrip() {
-    let dir = CartesianDirection::<TestFrame>::new(1.0, 2.0, 2.0);
+    let dir = CartesianDirection::<TestFrame>::new(1.0, 2.0, 2.0).unwrap();
 
     let json = serde_json::to_string(&dir).expect("serialize CartesianDirection");
     let deserialized: CartesianDirection<TestFrame> =
@@ -131,9 +131,9 @@ fn test_cartesian_direction_serde_roundtrip() {
 
 #[test]
 fn test_cartesian_direction_unit_axes_serde() {
-    let x_axis = CartesianDirection::<TestFrame>::new(1.0, 0.0, 0.0);
-    let y_axis = CartesianDirection::<TestFrame>::new(0.0, 1.0, 0.0);
-    let z_axis = CartesianDirection::<TestFrame>::new(0.0, 0.0, 1.0);
+    let x_axis = CartesianDirection::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
+    let y_axis = CartesianDirection::<TestFrame>::new(0.0, 1.0, 0.0).unwrap();
+    let z_axis = CartesianDirection::<TestFrame>::new(0.0, 0.0, 1.0).unwrap();
 
     for dir in [x_axis, y_axis, z_axis] {
         let json = serde_json::to_string(&dir).expect("serialize axis");

@@ -52,7 +52,7 @@ fn rotating_coordinates_need_a_velocity_term_and_round_trip() {
     let t = 0.7;
     let r = [3.0, -4.0, 2.0];
     let v = [0.5, 0.1, -0.3];
-    let rotation = Rotation3::rz(Radians::new(omega * t));
+    let rotation = Rotation3::rz(Radians::new(omega * t)).unwrap();
     let rb = rotation.apply_array(r);
     let free_v = rotation.apply_array(v);
     let vb = [
@@ -65,6 +65,7 @@ fn rotating_coordinates_need_a_velocity_term_and_round_trip() {
     let h = 1e-5;
     let eval = |dt: f64| {
         Rotation3::rz(Radians::new(omega * (t + dt)))
+            .unwrap()
             .apply_array(core::array::from_fn(|i| r[i] + dt * v[i]))
     };
     let plus = eval(h);
@@ -85,8 +86,8 @@ fn rotating_coordinates_need_a_velocity_term_and_round_trip() {
 
 #[test]
 fn constant_rotations_compose_and_invert_for_independent_vectors() {
-    let a = Rotation3::rx(Radians::new(0.3));
-    let b = Rotation3::rz(Radians::new(-0.9));
+    let a = Rotation3::rx(Radians::new(0.3)).unwrap();
+    let b = Rotation3::rz(Radians::new(-0.9)).unwrap();
     let r = [2.0, 3.0, -5.0];
     let composed = b.compose(&a);
     let sequential = b.apply_array(a.apply_array(r));
@@ -109,8 +110,12 @@ fn analytical_rotation_derivative_matches_finite_difference() {
         [0.0, 0.0, 0.0],
     ];
     let h = 1e-6;
-    let plus = *Rotation3::rz(Radians::new(omega * (t + h))).as_matrix();
-    let minus = *Rotation3::rz(Radians::new(omega * (t - h))).as_matrix();
+    let plus = *Rotation3::rz(Radians::new(omega * (t + h)))
+        .unwrap()
+        .as_matrix();
+    let minus = *Rotation3::rz(Radians::new(omega * (t - h)))
+        .unwrap()
+        .as_matrix();
     let finite_difference = mat3_scale(mat3_add(plus, mat3_scale(minus, -1.0)), 0.5 / h);
     assert_matrix_close(finite_difference, expected, 1e-10);
 }
@@ -120,8 +125,8 @@ fn inverse_and_composition_derivatives_match_matrix_calculus() {
     let omega: f64 = 0.4;
     let nu: f64 = -0.6;
     let t: f64 = 0.8;
-    let r = *Rotation3::rz(Radians::new(omega * t)).as_matrix();
-    let s = *Rotation3::rx(Radians::new(nu * t)).as_matrix();
+    let r = *Rotation3::rz(Radians::new(omega * t)).unwrap().as_matrix();
+    let s = *Rotation3::rx(Radians::new(nu * t)).unwrap().as_matrix();
     let r_dot = [
         [-omega * (omega * t).sin(), -omega * (omega * t).cos(), 0.0],
         [omega * (omega * t).cos(), -omega * (omega * t).sin(), 0.0],
@@ -145,7 +150,8 @@ fn inverse_and_composition_derivatives_match_matrix_calculus() {
     let h = 1e-6;
     let composed = |time: f64| {
         *Rotation3::rx(Radians::new(nu * time))
-            .compose(&Rotation3::rz(Radians::new(omega * time)))
+            .unwrap()
+            .compose(&Rotation3::rz(Radians::new(omega * time)).unwrap())
             .as_matrix()
     };
     let finite_difference = mat3_scale(
@@ -159,7 +165,7 @@ fn inverse_and_composition_derivatives_match_matrix_calculus() {
 fn kinematic_state_round_trip_uses_inverse_derivative() {
     let omega: f64 = 0.3;
     let t: f64 = 0.9;
-    let r = *Rotation3::rz(Radians::new(omega * t)).as_matrix();
+    let r = *Rotation3::rz(Radians::new(omega * t)).unwrap().as_matrix();
     let q = mat3_transpose(r);
     let r_dot = [
         [-omega * (omega * t).sin(), -omega * (omega * t).cos(), 0.0],
@@ -196,7 +202,7 @@ fn full_kinematic_jacobian_transforms_covariance() {
 
     let omega: f64 = 0.5;
     let t: f64 = 0.6;
-    let rotation = Rotation3::rz(Radians::new(omega * t));
+    let rotation = Rotation3::rz(Radians::new(omega * t)).unwrap();
     let r = *rotation.as_matrix();
     let r_dot = [
         [-omega * (omega * t).sin(), -omega * (omega * t).cos(), 0.0],

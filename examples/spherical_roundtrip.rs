@@ -22,10 +22,10 @@ impl ReferenceCenter for Center {
 
 fn main() {
     let cart = CPos::<Center, Frame, Meter>::new(1.0, 1.0, 1.0);
-    let sph: SPos<Center, Frame, Meter> = cart.to_spherical();
+    let sph: SPos<Center, Frame, Meter> = cart.to_spherical().unwrap();
     println!("spherical = {}", sph);
 
-    let back: CPos<Center, Frame, Meter> = CPos::from_spherical(&sph);
+    let back: CPos<Center, Frame, Meter> = CPos::from_spherical(&sph).unwrap();
     println!("cartesian (back) = {}", back);
 
     assert!((back.x().value() - cart.x().value()).abs() < 1e-10);

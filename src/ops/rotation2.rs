@@ -14,21 +14,37 @@ impl Rotation2 {
         m: [[1.0, 0.0], [0.0, 1.0]],
     };
 
-    /// Creates a rotation matrix from raw row-major data.
+    /// Creates a rotation from finite row-major coefficients whose columns
+    /// are orthonormal and whose determinant is +1, within `1e-7`.
     #[inline]
-    #[must_use]
-    pub const fn from_matrix(m: [[f64; 2]; 2]) -> Self {
-        Self { m }
+    pub fn from_matrix(m: [[f64; 2]; 2]) -> Result<Self, crate::NumericalError> {
+        const TOL: f64 = 1e-7;
+        let [[a, b], [c, d]] = m;
+        if ![a, b, c, d].iter().all(|value| value.is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        let residuals = [
+            a * a + c * c - 1.0,
+            b * b + d * d - 1.0,
+            a * b + c * d,
+            a * d - b * c - 1.0,
+        ];
+        if !residuals.iter().all(|value| value.abs() <= TOL) {
+            return Err(crate::NumericalError::InvalidRotation);
+        }
+        Ok(Self { m })
     }
 
-    /// Creates a 2D counter-clockwise rotation.
+    /// Creates a 2D counter-clockwise rotation from a finite angle.
     #[inline]
-    #[must_use]
-    pub fn new(angle: Radians) -> Self {
-        let (s, c) = angle.sin_cos();
-        Self {
-            m: [[c, -s], [s, c]],
+    pub fn new(angle: Radians) -> Result<Self, crate::NumericalError> {
+        if !angle.value().is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
         }
+        let (s, c) = angle.sin_cos();
+        Ok(Self {
+            m: [[c, -s], [s, c]],
+        })
     }
 
     /// Returns the transpose, which is the inverse for a rotation matrix.
@@ -126,13 +142,13 @@ mod tests {
     #[test]
     fn from_matrix_round_trip() {
         let m = [[0.0_f64, -1.0], [1.0, 0.0]];
-        let r = Rotation2::from_matrix(m);
+        let r = Rotation2::from_matrix(m).unwrap();
         assert_eq!(r.as_matrix(), &m);
     }
 
     #[test]
     fn new_90_deg_rotation() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2));
+        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let result = r.apply_array([1.0, 0.0]);
         assert!(approx_eq(result[0], 0.0));
         assert!(approx_eq(result[1], 1.0));
@@ -140,7 +156,7 @@ mod tests {
 
     #[test]
     fn transpose_is_inverse() {
-        let r = Rotation2::new(Radians::new(PI / 4.0));
+        let r = Rotation2::new(Radians::new(PI / 4.0)).unwrap();
         let rt = r.transpose();
         let composed = r * rt;
         assert!(approx_eq(composed.as_matrix()[0][0], 1.0));
@@ -151,7 +167,7 @@ mod tests {
 
     #[test]
     fn inverse_undoes_rotation() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2));
+        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let v = [1.0, 0.0];
         let rotated = r.apply_array(v);
         let back = r.inverse().apply_array(rotated);
@@ -160,8 +176,8 @@ mod tests {
 
     #[test]
     fn compose_adds_angles() {
-        let r1 = Rotation2::new(Radians::new(FRAC_PI_2));
-        let r2 = Rotation2::new(Radians::new(FRAC_PI_2));
+        let r1 = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let r2 = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let combined = r1.compose(&r2);
         let result = combined.apply_array([1.0, 0.0]);
         // 180° rotation → [-1, 0]
@@ -171,8 +187,8 @@ mod tests {
 
     #[test]
     fn mul_rotation_same_as_compose() {
-        let r1 = Rotation2::new(Radians::new(1.0));
-        let r2 = Rotation2::new(Radians::new(0.5));
+        let r1 = Rotation2::new(Radians::new(1.0)).unwrap();
+        let r2 = Rotation2::new(Radians::new(0.5)).unwrap();
         let via_mul = r1 * r2;
         let via_compose = r1.compose(&r2);
         assert_eq!(via_mul, via_compose);
@@ -180,7 +196,7 @@ mod tests {
 
     #[test]
     fn mul_array_same_as_apply_array() {
-        let r = Rotation2::new(Radians::new(0.7));
+        let r = Rotation2::new(Radians::new(0.7)).unwrap();
         let v = [3.0, 4.0];
         assert_eq!(r * v, r.apply_array(v));
     }

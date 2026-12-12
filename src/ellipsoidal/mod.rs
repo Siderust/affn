@@ -26,7 +26,7 @@
 use qtty::Scalar;
 
 pub mod position;
-pub use position::{GeodeticConvergenceError, Position};
+pub use position::{GeodeticConvergenceError, GeodeticError, Position};
 
 // =============================================================================
 // Shared normalisation helpers

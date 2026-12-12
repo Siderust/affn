@@ -13,7 +13,7 @@
 //! - Addition: `Vector + Vector -> Vector`
 //! - Subtraction: `Vector - Vector -> Vector`
 //! - Scalar multiplication: `Vector * f64 -> Vector`
-//! - Normalization (for length units): `normalize(Vector) -> Option<Direction>`
+//! - Normalization (for length units): `normalize(Vector) -> Result<Direction, NumericalError>`
 //!
 //! ## Semantic Type Aliases
 //!
@@ -269,7 +269,7 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>> Vector<F, U> {
 impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     /// Normalizes this vector to a unit direction.
     ///
-    /// Returns `None` if the vector has zero (or near-zero) magnitude.
+    /// Returns an error for zero or non-finite components.
     ///
     /// # Example
     /// ```rust
@@ -288,7 +288,7 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     /// // dir is now a unit Direction<MyFrame>
     /// ```
     #[inline]
-    pub fn normalize(&self) -> Option<super::Direction<F>> {
+    pub fn normalize(&self) -> Result<super::Direction<F>, crate::NumericalError> {
         self.xyz
             .to_raw()
             .try_normalize()
@@ -297,8 +297,7 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
 
     /// Returns a unit direction, assuming non-zero magnitude.
     ///
-    /// # Panics
-    /// May produce NaN if the vector has zero magnitude.
+    /// Requires a finite, nonzero norm that is representable without intermediate underflow.
     #[inline]
     pub fn normalize_unchecked(&self) -> super::Direction<F> {
         super::Direction::from_xyz_unchecked(self.xyz.to_raw().normalize_unchecked())
@@ -530,7 +529,7 @@ mod tests {
     #[test]
     fn test_zero_displacement_normalize() {
         let zero = DispM::ZERO;
-        assert!(zero.normalize().is_none());
+        assert!(zero.normalize().is_err());
     }
 
     #[test]

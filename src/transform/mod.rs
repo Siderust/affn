@@ -74,7 +74,7 @@
 //!
 //! // Frame-only: CenterA stays CenterA; FrameA → FrameB.
 //! let frame_tf = Transform::<CenterA, FrameA, CenterA, FrameB, Rotation3>::new(
-//!     Rotation3::rz(Radians::new(FRAC_PI_2)),
+//!     Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
 //! );
 //!
 //! // Center-only: FrameA stays FrameA; CenterA → CenterB.
@@ -603,7 +603,7 @@ mod tests {
     #[test]
     fn frame_only_transform() {
         let tf: FrameTransform<CenterA, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
         let out = tf.apply(pos);
         assert_xyz_eq(&out, 0.0, 1.0, 0.0);
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn combined_center_and_frame_transform() {
-        let rot = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let rot = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let trans = Translation3::<Meter>::new(10.0, 0.0, 0.0);
         let tf: RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter> =
             make_iso(Isometry3::new(rot, trans));
@@ -633,9 +633,9 @@ mod tests {
     #[test]
     fn rotation_composition() {
         let ab: FrameTransform<CenterA, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let bc: FrameTransform<CenterA, FrameB, FrameC> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let ac = ab.then(bc);
 
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
@@ -664,7 +664,7 @@ mod tests {
     fn rotation_then_translation_composition() {
         // Apply rotation (frame A→B, same center), then translation (center A→B in frame B).
         let rot: FrameTransform<CenterA, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let trans: CenterTransform<CenterA, CenterB, FrameB, Meter> =
             make_trans(Translation3::new(10.0, 0.0, 0.0));
         let composed = rot.then(trans);
@@ -682,7 +682,7 @@ mod tests {
         let trans: CenterTransform<CenterA, CenterB, FrameA, Meter> =
             make_trans(Translation3::new(1.0, 0.0, 0.0));
         let rot: FrameTransform<CenterB, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let composed = trans.then(rot);
 
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
@@ -696,11 +696,11 @@ mod tests {
     #[test]
     fn isometry_composition() {
         let ab: RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter> = make_iso(Isometry3::new(
-            Rotation3::rz(Radians::new(FRAC_PI_2)),
+            Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
             Translation3::new(1.0, 0.0, 0.0),
         ));
         let bc: RigidTransform<CenterB, FrameB, CenterC, FrameC, Meter> = make_iso(Isometry3::new(
-            Rotation3::rx(Radians::new(FRAC_PI_2)),
+            Rotation3::rx(Radians::new(FRAC_PI_2)).unwrap(),
             Translation3::new(0.0, 1.0, 0.0),
         ));
         let ac = ab.then(bc);
@@ -716,11 +716,11 @@ mod tests {
     #[test]
     fn sequential_equals_composed_mixed_ops() {
         let r1: FrameTransform<CenterA, FrameA, FrameB> =
-            make_rot(Rotation3::ry(Radians::new(0.3)));
+            make_rot(Rotation3::ry(Radians::new(0.3)).unwrap());
         let t: CenterTransform<CenterA, CenterB, FrameB, Meter> =
             make_trans(Translation3::new(0.5, -1.0, 2.0));
         let r2: FrameTransform<CenterB, FrameB, FrameC> =
-            make_rot(Rotation3::rx(Radians::new(-0.7)));
+            make_rot(Rotation3::rx(Radians::new(-0.7)).unwrap());
 
         let composed = r1.then(t).then(r2);
         let pos = Position::<CenterA, FrameA, Meter>::new(1.25, -0.5, 3.0);
@@ -737,7 +737,7 @@ mod tests {
         let pos =
             Position::<ParamCenter, FrameA, Meter>::new_with_params(site.clone(), 1.0, 0.0, 0.0);
         let tf: FrameTransform<ParamCenter, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let out = tf.apply(pos);
         assert_eq!(out.center_params(), &site);
         assert_xyz_eq(&out, 0.0, 1.0, 0.0);
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn mul_operator_matches_apply() {
         let tf: FrameTransform<CenterA, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)));
+            make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(0.0, 1.0, 0.0);
         let via_apply = tf.apply(pos);
         let via_mul = tf * pos;
@@ -769,7 +769,7 @@ mod tests {
     #[test]
     fn inverse_roundtrip_frame() {
         let tf: FrameTransform<CenterA, FrameA, FrameB> =
-            make_rot(Rotation3::rz(Radians::new(0.42)));
+            make_rot(Rotation3::rz(Radians::new(0.42)).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 2.0, 3.0);
         let roundtrip = tf.inverse().apply(tf.apply(pos));
         assert_xyz_eq(&roundtrip, 1.0, 2.0, 3.0);
@@ -787,7 +787,7 @@ mod tests {
     #[test]
     fn inverse_roundtrip_rigid() {
         let tf: RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter> = make_iso(Isometry3::new(
-            Rotation3::rz(Radians::new(FRAC_PI_2)),
+            Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
             Translation3::new(0.0, 1.0, 0.0),
         ));
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn into_op_and_op_accessors() {
-        let rot = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let rot = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let tf: FrameTransform<CenterA, FrameA, FrameB> = make_rot(rot);
         assert_eq!(tf.op(), &rot);
         assert_eq!(tf.into_op(), rot);

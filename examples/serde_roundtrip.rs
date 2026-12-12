@@ -58,7 +58,7 @@ fn main() {
     assert_eq!(v.z(), v_back.z());
 
     // Cartesian direction (normalized)
-    let d = CartesianDirection::<World>::new(1.0, 2.0, 2.0);
+    let d = CartesianDirection::<World>::new(1.0, 2.0, 2.0).unwrap();
     let d_json = serde_json::to_string(&d).expect("serialize cartesian direction");
     let d_back: CartesianDirection<World> =
         serde_json::from_str(&d_json).expect("deserialize cartesian direction");

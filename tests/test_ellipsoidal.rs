@@ -350,7 +350,7 @@ const TOL_M: f64 = 0.001; // 1 mm absolute tolerance
 fn to_cartesian_equator_prime_meridian_on_ellipsoid() {
     // At (0°, 0°, h=0), X = a, Y = 0, Z = 0
     let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let cart = p.to_cartesian::<Meter>();
+    let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(
         (cart.x().value() - Wgs84::A).abs() < TOL_M,
         "x={}",
@@ -364,7 +364,7 @@ fn to_cartesian_equator_prime_meridian_on_ellipsoid() {
 fn to_cartesian_north_pole_on_ellipsoid() {
     // At (0°, 90°, h=0), X = 0, Y = 0, Z = b
     let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M);
-    let cart = p.to_cartesian::<Meter>();
+    let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(cart.x().value().abs() < TOL_M, "x={}", cart.x().value());
     assert!(cart.y().value().abs() < TOL_M, "y={}", cart.y().value());
     assert!(
@@ -377,7 +377,7 @@ fn to_cartesian_north_pole_on_ellipsoid() {
 #[test]
 fn to_cartesian_south_pole_on_ellipsoid() {
     let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, -90.0 * DEG, 0.0 * M);
-    let cart = p.to_cartesian::<Meter>();
+    let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(cart.x().value().abs() < TOL_M, "x={}", cart.x().value());
     assert!(cart.y().value().abs() < TOL_M, "y={}", cart.y().value());
     assert!(
@@ -391,7 +391,7 @@ fn to_cartesian_south_pole_on_ellipsoid() {
 fn to_cartesian_90deg_meridian_equator() {
     // At (90°, 0°, h=0), X = 0, Y = a, Z = 0
     let p = Position::<LocalCenter, GeodFrame, Meter>::new(90.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let cart = p.to_cartesian::<Meter>();
+    let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(cart.x().value().abs() < TOL_M, "x={}", cart.x().value());
     assert!(
         (cart.y().value() - Wgs84::A).abs() < TOL_M,
@@ -405,7 +405,7 @@ fn to_cartesian_90deg_meridian_equator() {
 fn to_cartesian_height_adds_radially_at_equator() {
     let h = 1000.0_f64;
     let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, h * M);
-    let cart = p.to_cartesian::<Meter>();
+    let cart = p.to_cartesian::<Meter>().unwrap();
     // At equator/prime-meridian, X = a + h, Y = Z = 0
     assert!(
         (cart.x().value() - (Wgs84::A + h)).abs() < TOL_M,
@@ -419,7 +419,7 @@ fn to_cartesian_height_adds_radially_at_equator() {
 #[test]
 fn to_cartesian_output_in_kilometers() {
     let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let cart = p.to_cartesian::<Kilometer>();
+    let cart = p.to_cartesian::<Kilometer>().unwrap();
     assert!(
         (cart.x().value() - Wgs84::A / 1000.0).abs() < 0.001,
         "x={}",
@@ -432,7 +432,7 @@ fn to_cartesian_la_palma_observatory_approx() {
     // Roque de los Muchachos: lat≈28.75°, lon≈−17.89°, h≈2396 m
     let p =
         Position::<LocalCenter, GeodFrame, Meter>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M);
-    let cart = p.to_cartesian::<Meter>();
+    let cart = p.to_cartesian::<Meter>().unwrap();
     // Expected WGS84 ECEF for Roque de los Muchachos
     // (verified against online converters)
     assert!(
@@ -462,8 +462,8 @@ fn round_trip(lon_deg: f64, lat_deg: f64, h_m: f64) {
         Degrees::new(lat_deg),
         Meters::new(h_m),
     );
-    let cart = orig.to_cartesian::<Meter>();
-    let back = Position::<LocalCenter, GeodFrame, Meter>::from_cartesian::<Meter>(&cart);
+    let cart = orig.to_cartesian::<Meter>().unwrap();
+    let back = Position::<LocalCenter, GeodFrame, Meter>::from_cartesian::<Meter>(&cart).unwrap();
 
     const ANG: f64 = 1e-10; // ~0.1 µas
     const H: f64 = 0.001; // 1 mm
@@ -549,8 +549,9 @@ fn to_cartesian_km_then_from_cartesian_km() {
         55.0 * DEG,
         Kilometers::new(0.5),
     );
-    let cart = orig.to_cartesian::<Kilometer>();
-    let back = Position::<LocalCenter, GeodFrame, Kilometer>::from_cartesian::<Kilometer>(&cart);
+    let cart = orig.to_cartesian::<Kilometer>().unwrap();
+    let back =
+        Position::<LocalCenter, GeodFrame, Kilometer>::from_cartesian::<Kilometer>(&cart).unwrap();
     assert!((back.lat.value() - orig.lat.value()).abs() < 1e-9);
     assert!((back.lon.value() - orig.lon.value()).abs() < 1e-9);
     assert!((back.height.value() - orig.height.value()).abs() < 1e-6); // 1 mm in km
@@ -564,8 +565,8 @@ fn meter_and_kilometer_input_produce_equal_cartesian_output() {
         45.0 * DEG,
         Kilometers::new(1.0),
     );
-    let c_m = p_m.to_cartesian::<Meter>();
-    let c_km = p_km.to_cartesian::<Meter>();
+    let c_m = p_m.to_cartesian::<Meter>().unwrap();
+    let c_km = p_km.to_cartesian::<Meter>().unwrap();
     assert!((c_m.x().value() - c_km.x().value()).abs() < 0.01);
     assert!((c_m.y().value() - c_km.y().value()).abs() < 0.01);
     assert!((c_m.z().value() - c_km.z().value()).abs() < 0.01);
@@ -599,7 +600,7 @@ fn display_contains_coordinates() {
 #[cfg(feature = "astro")]
 fn ecef_equator_x_equals_wgs84_a() {
     let p = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let c = p.to_cartesian::<Meter>();
+    let c = p.to_cartesian::<Meter>().unwrap();
     assert!(
         (c.x().value() - Wgs84::A).abs() < TOL_M,
         "x={}",
@@ -611,7 +612,7 @@ fn ecef_equator_x_equals_wgs84_a() {
 #[cfg(feature = "astro")]
 fn itrf_equator_x_equals_grs80_a() {
     let p = Position::<LocalCenter, ITRF, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let c = p.to_cartesian::<Meter>();
+    let c = p.to_cartesian::<Meter>().unwrap();
     assert!(
         (c.x().value() - Grs80::A).abs() < TOL_M,
         "x={}",
@@ -624,8 +625,8 @@ fn itrf_equator_x_equals_grs80_a() {
 fn ecef_and_itrf_differ_at_45deg_due_to_different_ellipsoids() {
     let pe = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
     let pi = Position::<LocalCenter, ITRF, Meter>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
-    let ce = pe.to_cartesian::<Meter>();
-    let ci = pi.to_cartesian::<Meter>();
+    let ce = pe.to_cartesian::<Meter>().unwrap();
+    let ci = pi.to_cartesian::<Meter>().unwrap();
     let diff = ((ce.x().value() - ci.x().value()).powi(2)
         + (ce.z().value() - ci.z().value()).powi(2))
     .sqrt();
@@ -638,8 +639,8 @@ fn ecef_and_itrf_differ_at_45deg_due_to_different_ellipsoids() {
 #[cfg(feature = "astro")]
 fn ecef_greenwich_round_trip() {
     let p = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M);
-    let cart = p.to_cartesian::<Meter>();
-    let back = Position::<LocalCenter, ECEF, Meter>::from_cartesian::<Meter>(&cart);
+    let cart = p.to_cartesian::<Meter>().unwrap();
+    let back = Position::<LocalCenter, ECEF, Meter>::from_cartesian::<Meter>(&cart).unwrap();
     assert!((back.lat.value() - p.lat.value()).abs() < 1e-10);
     assert!((back.lon.value() - p.lon.value()).abs() < 1e-10);
     assert!((back.height.value() - p.height.value()).abs() < 0.001);

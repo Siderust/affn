@@ -5,6 +5,8 @@ use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
 use qtty::Quantity;
+#[cfg(not(feature = "std"))]
+use qtty::Real;
 
 /// Computes the line-of-sight direction from an observer to a target.
 ///
@@ -48,17 +50,15 @@ use qtty::Quantity;
 /// let observer = Position::<WorldOrigin, WorldFrame, Meter>::new(0.0, 0.0, 0.0);
 /// let target = Position::<WorldOrigin, WorldFrame, Meter>::new(1.0, 1.0, 0.0);
 ///
-/// let los: Direction<WorldFrame> = line_of_sight(&observer, &target);
+/// let los: Direction<WorldFrame> = line_of_sight(&observer, &target).unwrap();
 /// ```
 ///
-/// # Panics
-///
-/// Panics if the observer and target positions are identical (zero displacement).
+/// Returns an error if the positions coincide or the displacement is non-finite.
 #[inline]
 pub fn line_of_sight<C, F, U>(
     observer: &Position<C, F, U>,
     target: &Position<C, F, U>,
-) -> Direction<F>
+) -> Result<Direction<F>, crate::NumericalError>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
@@ -68,9 +68,7 @@ where
     let displacement: Displacement<F, U> = target - observer;
 
     // normalize(Displacement) -> Direction
-    displacement
-        .normalize()
-        .expect("line_of_sight requires distinct observer and target positions")
+    displacement.normalize()
 }
 
 /// Computes the line-of-sight direction and distance from an observer to a target.
@@ -102,42 +100,40 @@ where
 /// let observer = Position::<WorldOrigin, WorldFrame, Meter>::new(0.0, 0.0, 0.0);
 /// let target = Position::<WorldOrigin, WorldFrame, Meter>::new(3.0, 4.0, 0.0);
 ///
-/// let (dir, dist) = line_of_sight_with_distance(&observer, &target);
+/// let (dir, dist) = line_of_sight_with_distance(&observer, &target).unwrap();
 /// assert!((dist.value() - 5.0).abs() < 1e-10);
 /// assert!((dir.x() - 0.6).abs() < 1e-10);
 /// assert!((dir.y() - 0.8).abs() < 1e-10);
 /// ```
 ///
-/// # Panics
-///
-/// Panics if the observer and target positions are identical.
+/// Returns an error when the displacement is invalid or its magnitude overflows.
 #[inline]
 pub fn line_of_sight_with_distance<C, F, U>(
     observer: &Position<C, F, U>,
     target: &Position<C, F, U>,
-) -> (Direction<F>, Quantity<U>)
+) -> Result<(Direction<F>, Quantity<U>), crate::NumericalError>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
 {
     let displacement: Displacement<F, U> = target - observer;
-    let distance = displacement.magnitude();
-    let direction = displacement
-        .normalize()
-        .expect("line_of_sight requires distinct observer and target positions");
-
-    (direction, distance)
+    let [x, y, z] = displacement.as_array().map(Quantity::value);
+    let distance = x.hypot(y).hypot(z);
+    if !distance.is_finite() {
+        return Err(crate::NumericalError::OutOfRange);
+    }
+    Ok((displacement.normalize()?, Quantity::new(distance)))
 }
 
-/// Attempts to compute line-of-sight, returning `None` if positions are identical.
+/// Computes line of sight, returning an error for an invalid displacement.
 ///
-/// This is the non-panicking version of [`line_of_sight`].
+/// This is equivalent to [`line_of_sight`].
 #[inline]
 pub fn try_line_of_sight<C, F, U>(
     observer: &Position<C, F, U>,
     target: &Position<C, F, U>,
-) -> Option<Direction<F>>
+) -> Result<Direction<F>, crate::NumericalError>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
@@ -167,7 +163,7 @@ mod tests {
         let observer = TestPos::new(0.0, 0.0, 0.0);
         let target = TestPos::new(3.0, 4.0, 0.0);
 
-        let los = line_of_sight(&observer, &target);
+        let los = line_of_sight(&observer, &target).unwrap();
         assert!((los.x() - 0.6).abs() < 1e-12);
         assert!((los.y() - 0.8).abs() < 1e-12);
         assert!(los.z().abs() < 1e-12);
@@ -178,7 +174,7 @@ mod tests {
         let observer = TestPos::new(1.0, 1.0, 1.0);
         let target = TestPos::new(4.0, 5.0, 1.0);
 
-        let (dir, dist) = line_of_sight_with_distance(&observer, &target);
+        let (dir, dist) = line_of_sight_with_distance(&observer, &target).unwrap();
         assert!((dist.value() - 5.0).abs() < 1e-12);
         assert!((dir.x() - 0.6).abs() < 1e-12);
         assert!((dir.y() - 0.8).abs() < 1e-12);
@@ -187,7 +183,7 @@ mod tests {
     #[test]
     fn test_try_line_of_sight_same_position() {
         let pos = TestPos::new(1.0, 2.0, 3.0);
-        assert!(try_line_of_sight(&pos, &pos).is_none());
+        assert!(try_line_of_sight(&pos, &pos).is_err());
     }
 
     #[test]
@@ -207,7 +203,9 @@ mod tests {
     #[test]
     fn test_direction_scale_to_displacement() {
         use qtty::Quantity;
-        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
+        #[cfg(not(feature = "std"))]
+        use qtty::Real;
+        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let disp: Displacement<TestFrame, Meter> = dir * Quantity::new(3.0);
 
         assert!((disp.x().value() - 3.0).abs() < 1e-12);

@@ -27,7 +27,7 @@ fn main() {
     println!("displacement = {}", displacement);
     println!("distance = {}", displacement.magnitude());
 
-    let direction = line_of_sight(&observer, &target);
+    let direction = line_of_sight(&observer, &target).unwrap();
     println!("line-of-sight direction = {}", direction);
 
     let translated = observer + displacement;

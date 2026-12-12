@@ -48,6 +48,8 @@ use qtty::angular::Degrees;
 use qtty::length::LengthUnit;
 use qtty::units::Radian;
 use qtty::Quantity;
+#[cfg(not(feature = "std"))]
+use qtty::{Real, Transcendental};
 
 use core::marker::PhantomData;
 
@@ -148,11 +150,19 @@ where
     }
 
     /// Converts to Cartesian position.
-    #[must_use]
-    pub fn to_cartesian(&self) -> crate::cartesian::Position<C, F, U>
+    pub fn to_cartesian(&self) -> Result<crate::cartesian::Position<C, F, U>, crate::NumericalError>
     where
         F: frames::ReferenceFrame,
     {
+        if !self.polar.value().is_finite()
+            || !self.azimuth.value().is_finite()
+            || !self.distance.value().is_finite()
+        {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        if self.distance.value() < 0.0 {
+            return Err(crate::NumericalError::InvalidCoordinates);
+        }
         let polar_rad = self.polar.to::<Radian>();
         let azimuth_rad = self.azimuth.to::<Radian>();
 
@@ -160,32 +170,49 @@ where
         let y = self.distance * azimuth_rad.sin() * polar_rad.cos();
         let z = self.distance * polar_rad.sin();
 
-        crate::cartesian::Position::<C, F, U>::new_with_params(self.center_params.clone(), x, y, z)
+        Ok(crate::cartesian::Position::<C, F, U>::new_with_params(
+            self.center_params.clone(),
+            x,
+            y,
+            z,
+        ))
     }
 
-    /// Constructs from a Cartesian position.
-    #[must_use]
-    pub fn from_cartesian(cart: &crate::cartesian::Position<C, F, U>) -> Self
+    /// Constructs from finite Cartesian coordinates with a representable radius.
+    /// At the origin both angles are zero. On the polar axis, azimuth is zero.
+    pub fn from_cartesian(
+        cart: &crate::cartesian::Position<C, F, U>,
+    ) -> Result<Self, crate::NumericalError>
     where
         F: frames::ReferenceFrame,
     {
+        if !cart.is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let x = cart.x().value();
         let y = cart.y().value();
         let z = cart.z().value();
-        let r = cart.distance().value();
-
-        let (polar, azimuth) = if r.abs() < f64::EPSILON {
-            (Degrees::new(0.0), Degrees::new(0.0))
+        let horizontal = x.hypot(y);
+        let radius = horizontal.hypot(z);
+        if !radius.is_finite() {
+            return Err(crate::NumericalError::OutOfRange);
+        }
+        let polar = if radius == 0.0 {
+            0.0
         } else {
-            super::xyz_to_polar_azimuth(x / r, y / r, z / r)
+            z.atan2(horizontal).to_degrees()
         };
-
-        Self::new_unchecked_with_params(
+        let azimuth = if horizontal == 0.0 {
+            0.0
+        } else {
+            y.atan2(x).to_degrees()
+        };
+        Ok(Self::new_unchecked_with_params(
             cart.center_params().clone(),
-            polar,
-            azimuth,
-            cart.distance(),
-        )
+            Degrees::new(polar),
+            super::canonicalize_azimuth(Degrees::new(azimuth)),
+            Quantity::new(radius),
+        ))
     }
 }
 
@@ -225,13 +252,18 @@ where
     /// Only available when the center has no runtime parameters (`C::Params = ()`).
     /// For parameterized centers convert to Cartesian and use
     /// [`Position::try_distance_to`](crate::cartesian::Position::try_distance_to).
-    #[must_use]
-    pub fn distance_to(&self, other: &Self) -> Quantity<U>
+    pub fn distance_to(&self, other: &Self) -> Result<Quantity<U>, crate::NumericalError>
     where
         C: centers::ReferenceCenter<Params = ()>,
         F: frames::ReferenceFrame,
     {
-        self.to_cartesian().distance_to(&other.to_cartesian())
+        let delta = self.to_cartesian()? - other.to_cartesian()?;
+        let [x, y, z] = delta.as_array().map(Quantity::value);
+        let distance = x.hypot(y).hypot(z);
+        if !distance.is_finite() {
+            return Err(crate::NumericalError::OutOfRange);
+        }
+        Ok(Quantity::new(distance))
     }
 }
 
@@ -374,8 +406,8 @@ mod tests {
         assert!((canonical.polar.value() - 80.0).abs() < EPS);
         assert!((canonical.azimuth.value() - 210.0).abs() < EPS);
 
-        let a = canonical.to_cartesian();
-        let b = raw.to_cartesian();
+        let a = canonical.to_cartesian().unwrap();
+        let b = raw.to_cartesian().unwrap();
         assert!((a.x() - b.x()).abs() < EPS * M);
         assert!((a.y() - b.y()).abs() < EPS * M);
         assert!((a.z() - b.z()).abs() < EPS * M);
@@ -406,7 +438,7 @@ mod tests {
 
         // Direction has implicit radius 1
         // We verify by converting to cartesian and checking the magnitude
-        let cart = dir.to_cartesian();
+        let cart = dir.to_cartesian().unwrap();
         let magnitude = (cart.x().powi(2) + cart.y().powi(2) + cart.z().powi(2)).sqrt();
         assert!(
             (magnitude - 1.0).abs() < EPS,
@@ -449,13 +481,13 @@ mod tests {
         // identity
         let a =
             Position::<TestCenter, TestFrame, Meter>::new_unchecked(0.0 * DEG, 0.0 * DEG, 1.0 * M);
-        let d0 = a.distance_to(&a);
+        let d0 = a.distance_to(&a).unwrap();
         assert!(d0.abs().value() < EPS);
 
         // orthogonal points on unit sphere → chord length sqrt(2) * r
         let b =
             Position::<TestCenter, TestFrame, Meter>::new_unchecked(0.0 * DEG, 90.0 * DEG, 1.0 * M);
-        let d = a.distance_to(&b);
+        let d = a.distance_to(&b).unwrap();
         assert!((d.value() - SQRT_2).abs() < EPS);
     }
 
@@ -487,16 +519,16 @@ mod tests {
         type CartPos = crate::cartesian::Position<TestCenter, TestFrame, Meter>;
 
         let cart = CartPos::new(1.0, -1.0, 0.0);
-        let sph = Position::from_cartesian(&cart);
+        let sph = Position::from_cartesian(&cart).unwrap();
         assert!((sph.polar.value()).abs() < EPS);
         assert!((sph.azimuth.value() - 315.0).abs() < EPS);
 
-        let back = sph.to_cartesian();
+        let back = sph.to_cartesian().unwrap();
         assert!((back.x().value() - cart.x().value()).abs() < EPS);
         assert!((back.y().value() - cart.y().value()).abs() < EPS);
 
         let origin = CartPos::new(0.0, 0.0, 0.0);
-        let sph_origin = Position::from_cartesian(&origin);
+        let sph_origin = Position::from_cartesian(&origin).unwrap();
         assert!((sph_origin.polar.value()).abs() < EPS);
         assert!((sph_origin.azimuth.value()).abs() < EPS);
         assert!(sph_origin.distance.value().abs() < EPS);
