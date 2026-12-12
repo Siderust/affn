@@ -133,15 +133,15 @@
 //!   `serde` helpers that need `String`.
 //! - **neither**: pure `core`-only geometry (no heap).
 //!
-//! ```toml
+//! ```sh
 //! # Default (std)
-//! affn = "0.10"
+//! cargo add affn
 //!
 //! # no_std with heap
-//! affn = { version = "0.10", default-features = false, features = ["alloc"] }
+//! cargo add affn --no-default-features --features alloc
 //!
 //! # pure no_std (core only)
-//! affn = { version = "0.10", default-features = false }
+//! cargo add affn --no-default-features
 //! ```
 
 #![cfg_attr(not(feature = "std"), no_std)]
