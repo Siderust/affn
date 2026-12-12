@@ -39,15 +39,17 @@ Prefer `affn::qtty` when exchanging values with `affn` APIs. Re-exporting does *
 | `alloc` only | Heap-backed interpolation + `serde`; no `std` |
 | neither | Pure `core` geometry (no heap) |
 
-```toml
+Choose the command for your target:
+
+```sh
 # Default (std)
-affn = "0.12"
+cargo add affn
 
 # no_std with heap (interpolation, serde)
-affn = { version = "0.12", default-features = false, features = ["alloc"] }
+cargo add affn --no-default-features --features alloc
 
 # pure no_std (core only)
-affn = { version = "0.12", default-features = false }
+cargo add affn --no-default-features
 ```
 
 The optional `serde` feature implies `alloc`.
@@ -65,9 +67,8 @@ The optional `serde` feature implies `alloc`.
 
 Add the dependency:
 
-```toml
-[dependencies]
-affn = "0.12"
+```sh
+cargo add affn
 ```
 
 Define a center + frame and do basic affine algebra:
@@ -319,9 +320,8 @@ for a runnable example and the numerical policy.
 
 Enable the `astro` feature to use the built-in astronomy and geodesy marker frames:
 
-```toml
-[dependencies]
-affn = { version = "0.12", features = ["astro"] }
+```sh
+cargo add affn --features astro
 ```
 
 Available built-ins include:
@@ -345,11 +345,10 @@ Run the included examples:
 
 `affn` supports `serde` serialization for its core coordinate types behind an opt-in feature flag.
 
-Enable it in your `Cargo.toml`:
+Add `affn` with the `serde` feature enabled:
 
-```toml
-[dependencies]
-affn = { version = "0.12", features = ["serde"] }
+```sh
+cargo add affn --features serde
 ```
 
 This feature also forwards serialization support to dependencies where needed, such as `qtty/serde`. Use `affn::qtty` for quantities rather than a separate direct `qtty` dependency.

@@ -298,11 +298,9 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     where
         C::Params: Clone,
     {
-        Position::<C, F, U2>::new_with_params(
+        Position::from_array(
             self.center_params.clone(),
-            self.x().to::<U2>(),
-            self.y().to::<U2>(),
-            self.z().to::<U2>(),
+            crate::components::to_unit(*self.as_array()),
         )
     }
 

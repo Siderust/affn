@@ -111,21 +111,19 @@ impl XYZ<f64> {
     /// Computes the Euclidean magnitude (length) of the vector.
     #[inline]
     pub fn magnitude(&self) -> f64 {
-        let [x, y, z] = self.0;
-        (x * x + y * y + z * z).sqrt()
+        self.magnitude_squared().sqrt()
     }
 
     /// Computes the squared magnitude (avoids sqrt).
     #[inline]
     pub fn magnitude_squared(&self) -> f64 {
-        let [x, y, z] = self.0;
-        x * x + y * y + z * z
+        self.dot(self)
     }
 
     /// Computes the dot product with another vector.
     #[inline]
     pub fn dot(&self, other: &Self) -> f64 {
-        self.0[0] * other.0[0] + self.0[1] * other.0[1] + self.0[2] * other.0[2]
+        crate::components::dot(self.0, other.0)
     }
 
     /// Computes the cross product with another vector.
@@ -150,93 +148,77 @@ impl XYZ<f64> {
     #[inline]
     pub fn normalize_unchecked(&self) -> Self {
         let mag = self.magnitude();
-        Self([self.0[0] / mag, self.0[1] / mag, self.0[2] / mag])
+        Self(crate::components::divide(self.0, mag))
     }
 
     /// Scales the vector by a scalar factor.
     #[inline]
     pub fn scale(&self, factor: f64) -> Self {
-        Self([self.0[0] * factor, self.0[1] * factor, self.0[2] * factor])
+        Self(crate::components::scale(self.0, factor))
     }
 
     /// Component-wise addition.
     #[inline]
     pub fn add(&self, other: &Self) -> Self {
-        Self([
-            self.0[0] + other.0[0],
-            self.0[1] + other.0[1],
-            self.0[2] + other.0[2],
-        ])
+        Self(crate::components::add(self.0, other.0))
     }
 
     /// Component-wise subtraction.
     #[inline]
     pub fn sub(&self, other: &Self) -> Self {
-        Self([
-            self.0[0] - other.0[0],
-            self.0[1] - other.0[1],
-            self.0[2] - other.0[2],
-        ])
+        Self(crate::components::sub(self.0, other.0))
     }
 
     /// Negates all components.
     #[inline]
     pub fn neg(&self) -> Self {
-        Self([-self.0[0], -self.0[1], -self.0[2]])
+        Self(crate::components::neg(self.0))
     }
 }
 
 // =============================================================================
-// Operator Implementations for XYZ<f64>
+// Operator Implementations
 // =============================================================================
 
-impl Add for XYZ<f64> {
+impl<T: Copy + Add<Output = T>> Add for XYZ<T> {
     type Output = Self;
 
     #[inline]
     fn add(self, other: Self) -> Self::Output {
-        Self([
-            self.0[0] + other.0[0],
-            self.0[1] + other.0[1],
-            self.0[2] + other.0[2],
-        ])
+        Self(crate::components::add(self.0, other.0))
     }
 }
 
-forward_ref_binop! { impl Add, add for XYZ<f64>, XYZ<f64> }
+forward_ref_binop! { impl[T] Add, add for XYZ<T>, XYZ<T> where (T: Copy + Add<Output = T>,) }
 
-impl Sub for XYZ<f64> {
+impl<T: Copy + Sub<Output = T>> Sub for XYZ<T> {
     type Output = Self;
 
     #[inline]
     fn sub(self, other: Self) -> Self::Output {
-        Self([
-            self.0[0] - other.0[0],
-            self.0[1] - other.0[1],
-            self.0[2] - other.0[2],
-        ])
+        Self(crate::components::sub(self.0, other.0))
     }
 }
 
-forward_ref_binop! { impl Sub, sub for XYZ<f64>, XYZ<f64> }
+forward_ref_binop! { impl[T] Sub, sub for XYZ<T>, XYZ<T> where (T: Copy + Sub<Output = T>,) }
 
-impl Neg for XYZ<f64> {
+impl<T: Copy + Neg<Output = T>> Neg for XYZ<T> {
     type Output = Self;
 
     #[inline]
     fn neg(self) -> Self::Output {
-        Self([-self.0[0], -self.0[1], -self.0[2]])
+        Self(crate::components::neg(self.0))
     }
 }
 
-forward_ref_unop! { impl Neg, neg for XYZ<f64> }
+forward_ref_unop! { impl[T] Neg, neg for XYZ<T> where (T: Copy + Neg<Output = T>,) }
 
 impl Mul<f64> for XYZ<f64> {
     type Output = Self;
 
     #[inline]
     fn mul(self, scalar: f64) -> Self::Output {
-        Self([self.0[0] * scalar, self.0[1] * scalar, self.0[2] * scalar])
+        Self(crate::components::scale(self.0, scalar))
     }
 }
 
@@ -247,7 +229,7 @@ impl Mul<XYZ<f64>> for f64 {
 
     #[inline]
     fn mul(self, xyz: XYZ<f64>) -> Self::Output {
-        XYZ([xyz.0[0] * self, xyz.0[1] * self, xyz.0[2] * self])
+        xyz.scale(self)
     }
 }
 
@@ -270,10 +252,7 @@ impl<U: Unit> XYZ<Quantity<U>> {
     /// Computes the Euclidean magnitude in the same unit.
     #[inline]
     pub fn magnitude(&self) -> Quantity<U> {
-        let x = self.0[0].value();
-        let y = self.0[1].value();
-        let z = self.0[2].value();
-        Quantity::new((x * x + y * y + z * z).sqrt())
+        Quantity::new(self.to_raw().magnitude())
     }
 
     /// Extracts raw f64 values as an `XYZ<f64>`.
@@ -295,21 +274,13 @@ impl<U: Unit> XYZ<Quantity<U>> {
     /// Component-wise addition.
     #[inline]
     pub fn add(&self, other: &Self) -> Self {
-        Self([
-            self.0[0] + other.0[0],
-            self.0[1] + other.0[1],
-            self.0[2] + other.0[2],
-        ])
+        Self(crate::components::add(self.0, other.0))
     }
 
     /// Component-wise subtraction.
     #[inline]
     pub fn sub(&self, other: &Self) -> Self {
-        Self([
-            self.0[0] - other.0[0],
-            self.0[1] - other.0[1],
-            self.0[2] - other.0[2],
-        ])
+        Self(crate::components::sub(self.0, other.0))
     }
 }
 
@@ -322,53 +293,9 @@ impl<U: Unit + UnitMul<U>> XYZ<Quantity<U>> {
     /// use [`to_raw`](Self::to_raw) and [`XYZ<f64>::magnitude_squared`].
     #[inline]
     pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output> {
-        let x = self.0[0].value();
-        let y = self.0[1].value();
-        let z = self.0[2].value();
-        Quantity::new(x * x + y * y + z * z)
+        Quantity::new(self.to_raw().magnitude_squared())
     }
 }
-
-impl<U: Unit> Add for XYZ<Quantity<U>> {
-    type Output = Self;
-
-    #[inline]
-    fn add(self, other: Self) -> Self::Output {
-        Self([
-            self.0[0] + other.0[0],
-            self.0[1] + other.0[1],
-            self.0[2] + other.0[2],
-        ])
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Add, add for XYZ<Quantity<U>>, XYZ<Quantity<U>> }
-
-impl<U: Unit> Sub for XYZ<Quantity<U>> {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, other: Self) -> Self::Output {
-        Self([
-            self.0[0] - other.0[0],
-            self.0[1] - other.0[1],
-            self.0[2] - other.0[2],
-        ])
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Sub, sub for XYZ<Quantity<U>>, XYZ<Quantity<U>> }
-
-impl<U: Unit> Neg for XYZ<Quantity<U>> {
-    type Output = Self;
-
-    #[inline]
-    fn neg(self) -> Self::Output {
-        Self::new(-self.0[0], -self.0[1], -self.0[2])
-    }
-}
-
-forward_ref_unop! { impl[U: Unit] Neg, neg for XYZ<Quantity<U>> }
 
 // =============================================================================
 // Default Implementation
@@ -407,7 +334,7 @@ mod tests {
 
     #[test]
     fn test_xyz_basic_ops() {
-        let a = XYZ::new(1.0, 2.0, 3.0);
+        let a = XYZ::<f64>::new(1.0, 2.0, 3.0);
         let b = XYZ::new(4.0, 5.0, 6.0);
 
         // Addition
