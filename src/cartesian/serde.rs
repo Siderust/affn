@@ -83,7 +83,14 @@ impl<'de, F: ReferenceFrame> Deserialize<'de> for Direction<F> {
                         _ => skip_unknown(&mut map)?,
                     }
                 }
-                Ok(Direction::from_xyz_unchecked(take_required(xyz, "xyz")?))
+                let xyz = take_required(xyz, "xyz")?;
+                let squared_norm = xyz.magnitude_squared();
+                if !squared_norm.is_finite() || (squared_norm - 1.0).abs() > 1e-10 {
+                    return Err(serde::de::Error::custom(
+                        "expected finite unit direction components",
+                    ));
+                }
+                Ok(Direction::from_xyz_unchecked(xyz))
             }
         }
 

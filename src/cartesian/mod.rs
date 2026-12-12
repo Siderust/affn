@@ -79,7 +79,7 @@
 //! let observer = Position::<WorldOrigin, WorldFrame, Meter>::new(0.0, 0.0, 0.0);
 //! let target = Position::<WorldOrigin, WorldFrame, Meter>::new(1.0, 1.0, 0.0);
 //!
-//! let direction = line_of_sight(&observer, &target);
+//! let direction = line_of_sight(&observer, &target).unwrap();
 //! ```
 //!
 //! ## Architecture

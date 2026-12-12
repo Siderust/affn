@@ -44,7 +44,7 @@
 //! }
 //!
 //! // Create a normalized direction
-//! let dir = Direction::<WorldFrame>::new(1.0, 2.0, 2.0);
+//! let dir = Direction::<WorldFrame>::new(1.0, 2.0, 2.0).unwrap();
 //! assert!((dir.x() - 1.0/3.0).abs() < 1e-12);
 //! assert!((dir.y() - 2.0/3.0).abs() < 1e-12);
 //! assert!((dir.z() - 2.0/3.0).abs() < 1e-12);
@@ -112,9 +112,7 @@ pub struct Direction<F: ReferenceFrame> {
 impl<F: ReferenceFrame> Direction<F> {
     /// Creates a direction from components, normalizing to unit length.
     ///
-    /// # Panics
-    /// Panics if the input vector has zero magnitude (cannot normalize a zero vector).
-    /// Use [`Direction::try_new`] for fallible construction when the input may be zero.
+    /// Returns an error for zero or non-finite components.
     ///
     /// # Example
     /// ```rust
@@ -127,20 +125,18 @@ impl<F: ReferenceFrame> Direction<F> {
     ///     fn frame_name() -> &'static str { "WorldFrame" }
     /// }
     ///
-    /// let dir = Direction::<WorldFrame>::new(3.0, 4.0, 0.0);
+    /// let dir = Direction::<WorldFrame>::new(3.0, 4.0, 0.0).unwrap();
     /// assert!((dir.x() - 0.6).abs() < 1e-12);
     /// assert!((dir.y() - 0.8).abs() < 1e-12);
     /// ```
     #[inline]
-    #[must_use]
-    pub fn new(x: f64, y: f64, z: f64) -> Self {
-        Self::try_new(x, y, z).expect("Cannot create Direction from zero vector")
+    pub fn new(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
+        Self::try_new(x, y, z)
     }
 
-    /// Attempts to create a direction, returning `None` if the input is zero.
+    /// Attempts to create a direction, returning an error for zero or non-finite input.
     #[inline]
-    #[must_use]
-    pub fn try_new(x: f64, y: f64, z: f64) -> Option<Self> {
+    pub fn try_new(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
         XYZ::new(x, y, z)
             .try_normalize()
             .map(Self::from_xyz_unchecked)
@@ -150,13 +146,13 @@ impl<F: ReferenceFrame> Direction<F> {
     ///
     /// Provided for API symmetry with earlier versions.
     #[inline]
-    pub fn normalize(x: f64, y: f64, z: f64) -> Self {
+    pub fn normalize(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
         Self::new(x, y, z)
     }
 
     /// Creates a direction from a `[f64; 3]` array, normalizing to unit length.
     #[inline]
-    pub fn from_array(v: [f64; 3]) -> Self {
+    pub fn from_array(v: [f64; 3]) -> Result<Self, crate::NumericalError> {
         Self::new(v[0], v[1], v[2])
     }
 }
@@ -195,32 +191,18 @@ impl<F: ReferenceFrame> Direction<F> {
 
 impl<F: ReferenceFrame> Direction<F> {
     /// Restores the unit-norm invariant in place.
-    ///
-    /// Divides each component by the current [`magnitude`](XYZ::magnitude).
-    /// If the magnitude is non-finite (`NaN` or infinite) or smaller than
-    /// `f64::EPSILON`, the value is left unchanged rather than panicking
-    /// or producing `NaN`s.
-    ///
-    /// Use this after long chains of `Rotation3 * Direction` operations to
-    /// counteract accumulated floating-point drift.
+    /// An invalid input leaves the original components intact and returns an error.
     #[inline]
-    pub fn renormalize(&mut self) {
-        let mag = self.xyz.magnitude();
-        if mag.is_finite() && mag > f64::EPSILON {
-            self.xyz = self.xyz.scale(1.0 / mag);
-        }
+    pub fn renormalize(&mut self) -> Result<(), crate::NumericalError> {
+        self.xyz = self.xyz.try_normalize()?;
+        Ok(())
     }
 
-    /// By-value variant of [`renormalize`](Self::renormalize).
-    ///
-    /// Returns a renormalized copy of `self`. If the current magnitude is
-    /// non-finite or below `f64::EPSILON`, the original value is returned
-    /// unchanged.
+    /// Returns a unit-normalized copy or an error for invalid components.
     #[inline]
-    #[must_use]
-    pub fn renormalized(mut self) -> Self {
-        self.renormalize();
-        self
+    pub fn renormalized(mut self) -> Result<Self, crate::NumericalError> {
+        self.renormalize()?;
+        Ok(self)
     }
 }
 
@@ -285,7 +267,7 @@ impl<F: ReferenceFrame> Direction<F> {
     ///     fn frame_name() -> &'static str { "WorldFrame" }
     /// }
     ///
-    /// let dir = Direction::<WorldFrame>::new(1.0, 0.0, 0.0);
+    /// let dir = Direction::<WorldFrame>::new(1.0, 0.0, 0.0).unwrap();
     /// let vec = dir.scale(5.0 * M);
     /// assert!((vec.x().value() - 5.0).abs() < 1e-12);
     /// ```
@@ -378,10 +360,16 @@ impl<F: ReferenceFrame> Direction<F> {
     /// The result is normalized if non-zero (perpendicular directions).
     #[inline]
     pub fn cross(&self, other: &Self) -> Option<Self> {
-        self.xyz
-            .cross(&other.xyz)
-            .try_normalize()
-            .map(Self::from_xyz_unchecked)
+        let perpendicular = self.xyz.cross(&other.xyz);
+        // Keep the established near-parallel degeneracy threshold.
+        (perpendicular.magnitude() >= f64::EPSILON)
+            .then(|| {
+                perpendicular
+                    .try_normalize()
+                    .ok()
+                    .map(Self::from_xyz_unchecked)
+            })
+            .flatten()
     }
 
     /// Negates the direction (points in opposite direction).
@@ -476,7 +464,7 @@ mod tests {
 
     #[test]
     fn test_direction_normalization() {
-        let dir = Direction::<TestFrame>::new(3.0, 4.0, 0.0);
+        let dir = Direction::<TestFrame>::new(3.0, 4.0, 0.0).unwrap();
         let norm = (dir.x() * dir.x() + dir.y() * dir.y() + dir.z() * dir.z()).sqrt();
         assert!((norm - 1.0).abs() < 1e-12);
         assert!((dir.x() - 0.6).abs() < 1e-12);
@@ -485,7 +473,7 @@ mod tests {
 
     #[test]
     fn test_direction_scale() {
-        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let vec = dir.scale(Quantity::<Meter>::new(5.0));
         assert!((vec.x().value() - 5.0).abs() < 1e-12);
         assert!(vec.y().value().abs() < 1e-12);
@@ -494,8 +482,8 @@ mod tests {
 
     #[test]
     fn test_direction_dot_product() {
-        let a = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
-        let b = Direction::<TestFrame>::new(0.0, 1.0, 0.0);
+        let a = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
+        let b = Direction::<TestFrame>::new(0.0, 1.0, 0.0).unwrap();
         // Perpendicular directions have dot product 0
         assert!(a.dot(&b).abs() < 1e-12);
 
@@ -508,8 +496,8 @@ mod tests {
 
     #[test]
     fn test_direction_cross_product() {
-        let x = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
-        let y = Direction::<TestFrame>::new(0.0, 1.0, 0.0);
+        let x = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
+        let y = Direction::<TestFrame>::new(0.0, 1.0, 0.0).unwrap();
         let z = x.cross(&y).expect("perpendicular directions");
         assert!(z.x().abs() < 1e-12);
         assert!(z.y().abs() < 1e-12);
@@ -518,26 +506,26 @@ mod tests {
 
     #[test]
     fn test_direction_try_new_zero() {
-        assert!(Direction::<TestFrame>::try_new(0.0, 0.0, 0.0).is_none());
+        assert!(Direction::<TestFrame>::try_new(0.0, 0.0, 0.0).is_err());
     }
 
     #[test]
     fn test_direction_angle() {
-        let a = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
-        let b = Direction::<TestFrame>::new(0.0, 1.0, 0.0);
+        let a = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
+        let b = Direction::<TestFrame>::new(0.0, 1.0, 0.0).unwrap();
         let angle = a.angle_to(&b);
         assert!((angle.value() - core::f64::consts::FRAC_PI_2).abs() < 1e-12);
     }
 
     #[test]
     fn test_direction_helpers_and_accessors() {
-        let dir = Direction::<TestFrame>::normalize(0.0, 3.0, 4.0);
+        let dir = Direction::<TestFrame>::normalize(0.0, 3.0, 4.0).unwrap();
         let arr = dir.as_array();
         assert!((arr[0] - 0.0).abs() < 1e-12);
         assert!((arr[1] - 0.6).abs() < 1e-12);
         assert!((arr[2] - 0.8).abs() < 1e-12);
 
-        let from_arr = Direction::<TestFrame>::from_array([0.0, 3.0, 4.0]);
+        let from_arr = Direction::<TestFrame>::from_array([0.0, 3.0, 4.0]).unwrap();
         assert!((from_arr.y() - 0.6).abs() < 1e-12);
         assert!((from_arr.z() - 0.8).abs() < 1e-12);
 
@@ -552,7 +540,7 @@ mod tests {
 
     #[test]
     fn test_direction_position_helpers() {
-        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let pos = dir.position::<TestCenter, Meter>(2.0 * M);
         assert!((pos.x().value() - 2.0).abs() < 1e-12);
         assert!(pos.y().value().abs() < 1e-12);
@@ -565,7 +553,7 @@ mod tests {
 
     #[test]
     fn test_direction_scaling_operator_left() {
-        let dir = Direction::<TestFrame>::new(0.0, 1.0, 0.0);
+        let dir = Direction::<TestFrame>::new(0.0, 1.0, 0.0).unwrap();
         let disp: Displacement<TestFrame, Meter> = 4.0 * M * dir;
         assert!((disp.y().value() - 4.0).abs() < 1e-12);
         assert!(disp.x().value().abs() < 1e-12);
@@ -573,7 +561,7 @@ mod tests {
 
     #[test]
     fn test_direction_display() {
-        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let text = dir.display();
         assert!(text.contains("Frame: TestFrame"));
         assert!(text.contains("X: 1"));
@@ -630,7 +618,7 @@ mod tests {
         let mut rng = Xs(0x00C0_FFEE_DEAD_BEEF_u64);
 
         // Two parallel runs: one without renormalization, one with periodic.
-        let initial = Direction::<TestFrame>::new(1.0, 0.0, 0.0);
+        let initial = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let mut drifting = initial;
         let mut periodic = initial;
 
@@ -654,7 +642,7 @@ mod tests {
             }
             // Small angle in (-1e-3, 1e-3) rad to keep many ops geometrically meaningful.
             let angle = Radians::new(rng.next_signed() * 1e-3);
-            let rot = Rotation3::from_axis_angle([ax, ay, az], angle);
+            let rot = Rotation3::from_axis_angle([ax, ay, az], angle).unwrap();
 
             drifting = rot * drifting;
             periodic = rot * periodic;
@@ -668,7 +656,7 @@ mod tests {
                 );
 
                 // Renormalize a *copy* of drifting and confirm it returns to ~1.
-                let renormed = drifting.renormalized();
+                let renormed = drifting.renormalized().unwrap();
                 let renormed_mag = mag_of(&renormed);
                 assert!(
                     (renormed_mag - 1.0).abs() < 1e-15,
@@ -676,7 +664,7 @@ mod tests {
                 );
 
                 // Apply periodic renormalization to the periodic chain in place.
-                periodic.renormalize();
+                periodic.renormalize().unwrap();
                 let periodic_mag = mag_of(&periodic);
                 assert!(
                     (periodic_mag - 1.0).abs() < 1e-15,
@@ -698,7 +686,10 @@ mod tests {
         // A direction whose stored components are NaN should be left alone
         // (no panic, no replacement with NaNs from a divide-by-NaN).
         let mut bad = Direction::<TestFrame>::new_unchecked(f64::NAN, 0.0, 0.0);
-        bad.renormalize();
+        assert_eq!(
+            bad.renormalize(),
+            Err(crate::NumericalError::NonFiniteInput)
+        );
         assert!(bad.x().is_nan());
     }
 }

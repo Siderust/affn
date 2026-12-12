@@ -136,15 +136,11 @@ impl XYZ<f64> {
         Self([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
     }
 
-    /// Returns a normalized (unit length) version, or None if magnitude is zero.
+    /// Returns the unit direction of any finite, nonzero vector.
+    /// The result has Euclidean norm one to within floating-point rounding.
     #[inline]
-    pub fn try_normalize(&self) -> Option<Self> {
-        let mag = self.magnitude();
-        if mag.abs() < f64::EPSILON {
-            None
-        } else {
-            Some(Self([self.0[0] / mag, self.0[1] / mag, self.0[2] / mag]))
-        }
+    pub fn try_normalize(&self) -> Result<Self, crate::NumericalError> {
+        crate::numerical::normalize(self.0).map(Self)
     }
 
     /// Returns a normalized version, assuming non-zero magnitude.
@@ -462,7 +458,7 @@ mod tests {
     #[test]
     fn test_xyz_zero_normalize() {
         let zero = XYZ::<f64>::ZERO;
-        assert!(zero.try_normalize().is_none());
+        assert!(zero.try_normalize().is_err());
     }
 
     #[test]

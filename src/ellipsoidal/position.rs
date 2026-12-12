@@ -93,6 +93,51 @@ impl core::fmt::Display for GeodeticConvergenceError {
 #[cfg(feature = "std")]
 impl std::error::Error for GeodeticConvergenceError {}
 
+/// Failure to convert between Cartesian and geodetic coordinates.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum GeodeticError {
+    /// Input or output violates the numerical domain.
+    Numerical(crate::NumericalError),
+    /// The frame's reference ellipsoid is unsupported.
+    InvalidEllipsoid,
+    /// The input is within the central region where a unique inverse is not guaranteed.
+    AmbiguousInterior,
+    /// The latitude iteration did not satisfy its convergence threshold.
+    Convergence(GeodeticConvergenceError),
+}
+
+impl From<crate::NumericalError> for GeodeticError {
+    fn from(error: crate::NumericalError) -> Self {
+        Self::Numerical(error)
+    }
+}
+
+impl core::fmt::Display for GeodeticError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Numerical(error) => error.fmt(f),
+            Self::InvalidEllipsoid => f.write_str("unsupported geodetic reference ellipsoid"),
+            Self::AmbiguousInterior => {
+                f.write_str("Cartesian point lies in the ambiguous geodetic interior")
+            }
+            Self::Convergence(error) => error.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for GeodeticError {}
+
+fn ellipsoid_parameters<E: Ellipsoid>() -> Result<(f64, f64, f64), GeodeticError> {
+    let (a, f) = (E::A, E::F);
+    let b = a * (1.0 - f);
+    let e2 = f * (2.0 - f);
+    if !a.is_finite() || !b.is_normal() || a <= 0.0 || !(0.0..1.0).contains(&f) || e2 >= 1.0 {
+        return Err(GeodeticError::InvalidEllipsoid);
+    }
+    Ok((a, b, e2))
+}
+
 /// An ellipsoidal **position** (center + frame + height above ellipsoid).
 ///
 /// This is the fundamental ellipsoidal (geodetic) coordinate type,
@@ -282,20 +327,33 @@ where
     ///         -17.89 * DEG, 28.76 * DEG, 2200.0 * M,
     ///     );
     ///     let cart: affn::cartesian::Position<Geocentric, affn::frames::ECEF, Meter> =
-    ///         obs.to_cartesian();
+    ///         obs.to_cartesian().unwrap();
     ///     // X ≈ 5 390 km, Y ≈ −1 730 km, Z ≈ 3 050 km (approx. La Palma)
     /// }
     /// ```
-    pub fn to_cartesian<TargetU: LengthUnit>(&self) -> crate::cartesian::Position<C, F, TargetU>
+    pub fn to_cartesian<TargetU: LengthUnit>(
+        &self,
+    ) -> Result<crate::cartesian::Position<C, F, TargetU>, GeodeticError>
     where
         C::Params: Clone,
     {
-        let a = <F::Ellipsoid as Ellipsoid>::A;
-        let e2 = <F::Ellipsoid>::e2();
+        let (a, _, e2) = ellipsoid_parameters::<F::Ellipsoid>()?;
+        if !self.lon.value().is_finite()
+            || !self.lat.value().is_finite()
+            || !self.height.value().is_finite()
+        {
+            return Err(crate::NumericalError::NonFiniteInput.into());
+        }
+        if !(-90.0..=90.0).contains(&self.lat.value()) {
+            return Err(crate::NumericalError::InvalidCoordinates.into());
+        }
 
         let lat_rad = self.lat.to::<Radian>();
         let lon_rad = self.lon.to::<Radian>();
         let h: Meters = self.height.to::<Meter>();
+        if !h.is_finite() || (h.value() == 0.0 && self.height.value() != 0.0) {
+            return Err(crate::NumericalError::OutOfRange.into());
+        }
 
         let (sin_lat, cos_lat) = lat_rad.sin_cos();
         let (sin_lon, cos_lon) = lon_rad.sin_cos();
@@ -308,12 +366,16 @@ where
         let y_m = (n + h) * cos_lat * sin_lon;
         let z_m = (n * (1.0 - e2) + h) * sin_lat;
 
-        crate::cartesian::Position::<C, F, TargetU>::new_with_params(
+        let position = crate::cartesian::Position::<C, F, TargetU>::new_with_params(
             self.center_params.clone(),
             x_m.to::<TargetU>(),
             y_m.to::<TargetU>(),
             z_m.to::<TargetU>(),
-        )
+        );
+        if !position.is_finite() {
+            return Err(crate::NumericalError::OutOfRange.into());
+        }
+        Ok(position)
     }
 
     /// Constructs an ellipsoidal position from a Cartesian ECEF position using
@@ -322,11 +384,8 @@ where
     /// Uses the iterative Bowring algorithm (typically 2–3 iterations for
     /// sub-millimetre accuracy).
     ///
-    /// This is an **infallible best-effort wrapper**; prefer
-    /// [`try_from_cartesian`](Self::try_from_cartesian) when convergence
-    /// guarantees matter. If the Bowring iteration does not converge within
-    /// the iteration cap, this method returns the last computed iterate
-    /// without signalling the failure.
+    /// Uses the convergence and reconstruction contract of
+    /// [`try_from_cartesian`](Self::try_from_cartesian).
     ///
     /// # Type Parameter
     ///
@@ -351,57 +410,61 @@ where
     ///     let obs = Position::<Geocentric, affn::frames::ECEF, Meter>::new(
     ///         -17.89 * DEG, 28.76 * DEG, 2200.0 * M,
     ///     );
-    ///     let cart = obs.to_cartesian::<Meter>();
-    ///     let back = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart);
+    ///     let cart = obs.to_cartesian::<Meter>().unwrap();
+    ///     let back = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart).unwrap();
     ///     assert!((back.lat.value() - obs.lat.value()).abs() < 1e-10);
     /// }
     /// ```
     pub fn from_cartesian<SourceU: LengthUnit>(
         pos: &crate::cartesian::Position<C, F, SourceU>,
-    ) -> Self
+    ) -> Result<Self, GeodeticError>
     where
         C::Params: Clone,
     {
-        Self::try_from_cartesian(pos).unwrap_or_else(|_| Self::from_cartesian_best_effort(pos))
+        Self::try_from_cartesian(pos)
     }
 
-    /// Fallible counterpart of [`from_cartesian`](Self::from_cartesian).
+    /// Converts using Bowring's latitude initialization and fixed-point iteration.
     ///
-    /// Runs the same Bowring iteration, but returns
-    /// [`Err(GeodeticConvergenceError)`](GeodeticConvergenceError) when the
-    /// latitude residual `(lat_new - lat_prev).abs()` still exceeds the
-    /// convergence threshold (`1e-14` rad) after the iteration cap.
+    /// The iteration must change latitude by less than `1e-14` rad within
+    /// five steps. The reconstructed Cartesian position must agree componentwise
+    /// within `1e-13 * max(a, |x|, |y|, |z|)` metres, where `a` is the
+    /// semi-major axis. Exact poles use zero longitude.
     ///
-    /// # Type Parameter
-    ///
-    /// - `SourceU`: length unit of the input `Position`
+    /// Supports oblate ellipsoids and spheres. The inverse excludes the closed
+    /// ball enclosing the evolute, of radius `a * e² / (1 - f)`, including
+    /// the origin. In this region a unique geodetic normal is not guaranteed.
     pub fn try_from_cartesian<SourceU: LengthUnit>(
         pos: &crate::cartesian::Position<C, F, SourceU>,
-    ) -> Result<Self, GeodeticConvergenceError>
+    ) -> Result<Self, GeodeticError>
     where
         C::Params: Clone,
     {
         const MAX_ITERATIONS: u32 = 5;
         const CONVERGENCE_THRESHOLD: f64 = 1e-14;
 
-        let a = <F::Ellipsoid as Ellipsoid>::A;
-        let e2 = <F::Ellipsoid>::e2();
-        let b = <F::Ellipsoid>::b();
-
+        let (a, b, e2) = ellipsoid_parameters::<F::Ellipsoid>()?;
+        if !pos.is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput.into());
+        }
         let x = pos.x().to::<Meter>().value();
         let y = pos.y().to::<Meter>().value();
         let z = pos.z().to::<Meter>().value();
+        let p = x.hypot(y);
+        let radius = p.hypot(z);
+        if !radius.is_finite() || (radius == 0.0 && *pos.as_array() != [Quantity::new(0.0); 3]) {
+            return Err(crate::NumericalError::OutOfRange.into());
+        }
+        if radius <= (a / b) * (a * e2) {
+            return Err(GeodeticError::AmbiguousInterior);
+        }
 
-        let lon_rad = y.atan2(x);
-        let p = (x * x + y * y).sqrt();
-
-        let ep2 = (a * a - b * b) / (b * b);
-        let theta = (z * a).atan2(p * b);
-        let sin_theta = theta.sin();
-        let cos_theta = theta.cos();
-
-        let mut lat = (z + ep2 * b * sin_theta * sin_theta * sin_theta)
-            .atan2(p - e2 * a * cos_theta * cos_theta * cos_theta);
+        let lon_rad = if p == 0.0 { 0.0 } else { y.atan2(x) };
+        let axis_ratio = b / a;
+        let theta = z.atan2(p * axis_ratio);
+        let (sin_theta, cos_theta) = theta.sin_cos();
+        let mut lat = (z + (a * e2 / axis_ratio) * sin_theta * sin_theta * sin_theta)
+            .atan2(p - (a * e2) * cos_theta * cos_theta * cos_theta);
 
         let mut last_residual = f64::INFINITY;
         let mut iterations: u32 = 0;
@@ -419,79 +482,37 @@ where
             }
         }
 
-        if last_residual >= CONVERGENCE_THRESHOLD {
-            return Err(GeodeticConvergenceError {
+        if !last_residual.is_finite() || last_residual >= CONVERGENCE_THRESHOLD {
+            return Err(GeodeticError::Convergence(GeodeticConvergenceError {
                 iterations,
                 last_residual,
-            });
+            }));
         }
 
-        let sin_lat = lat.sin();
-        let cos_lat = lat.cos();
-        let n = a / (1.0 - e2 * sin_lat * sin_lat).sqrt();
-        let h = if cos_lat.abs() > 1e-10 {
-            p / cos_lat - n
-        } else {
-            z / sin_lat - n * (1.0 - e2)
-        };
-
-        Ok(Self::new_with_params(
+        let (sin_lat, cos_lat) = lat.sin_cos();
+        let h = p * cos_lat + z * sin_lat - a * (1.0 - e2 * sin_lat * sin_lat).sqrt();
+        let height = Meters::new(h).to::<U>();
+        if !height.is_finite() || (height.value() == 0.0 && h != 0.0) {
+            return Err(crate::NumericalError::OutOfRange.into());
+        }
+        let result = Self::new_with_params(
             pos.center_params().clone(),
             Degrees::new(lon_rad.to_degrees()),
             Degrees::new(lat.to_degrees()),
-            Meters::new(h).to::<U>(),
-        ))
-    }
+            height,
+        );
 
-    /// Best-effort fallback used by [`from_cartesian`](Self::from_cartesian)
-    /// when the Bowring iteration does not converge: returns the last iterate
-    /// without signalling the failure (preserves pre-existing behaviour).
-    fn from_cartesian_best_effort<SourceU: LengthUnit>(
-        pos: &crate::cartesian::Position<C, F, SourceU>,
-    ) -> Self
-    where
-        C::Params: Clone,
-    {
-        let a = <F::Ellipsoid as Ellipsoid>::A;
-        let e2 = <F::Ellipsoid>::e2();
-        let b = <F::Ellipsoid>::b();
-
-        let x = pos.x().to::<Meter>().value();
-        let y = pos.y().to::<Meter>().value();
-        let z = pos.z().to::<Meter>().value();
-
-        let lon_rad = y.atan2(x);
-        let p = (x * x + y * y).sqrt();
-
-        let ep2 = (a * a - b * b) / (b * b);
-        let theta = (z * a).atan2(p * b);
-        let sin_theta = theta.sin();
-        let cos_theta = theta.cos();
-
-        let mut lat = (z + ep2 * b * sin_theta * sin_theta * sin_theta)
-            .atan2(p - e2 * a * cos_theta * cos_theta * cos_theta);
-
-        for _ in 0..5 {
-            let sin_lat = lat.sin();
-            let n = a / (1.0 - e2 * sin_lat * sin_lat).sqrt();
-            lat = (z + e2 * n * sin_lat).atan2(p);
+        let recovered = result.to_cartesian::<Meter>()?;
+        let limit = 1e-13 * a.max(x.abs()).max(y.abs()).max(z.abs());
+        if recovered
+            .as_array()
+            .iter()
+            .zip([x, y, z])
+            .any(|(actual, expected)| (actual.value() - expected).abs() > limit)
+        {
+            return Err(crate::NumericalError::OutOfRange.into());
         }
-
-        let sin_lat = lat.sin();
-        let cos_lat = lat.cos();
-        let n = a / (1.0 - e2 * sin_lat * sin_lat).sqrt();
-        let h = if cos_lat.abs() > 1e-10 {
-            p / cos_lat - n
-        } else {
-            z / sin_lat - n * (1.0 - e2)
-        };
-
-        Self::new_with_params(
-            pos.center_params().clone(),
-            Degrees::new(lon_rad.to_degrees()),
-            Degrees::new(lat.to_degrees()),
-            Meters::new(h).to::<U>(),
-        )
+        Ok(result)
     }
 }
 
@@ -670,7 +691,7 @@ mod tests {
             28.76 * DEG,
             2200.0 * M,
         );
-        let cart = original.to_cartesian::<Meter>();
+        let cart = original.to_cartesian::<Meter>().unwrap();
         let back = Position::<TestCenter, TestEllipsoidFrame, Meter>::try_from_cartesian(&cart)
             .expect("Bowring iteration should converge for a well-defined point");
 
@@ -702,6 +723,6 @@ mod tests {
         };
         let msg = format!("{err}");
         assert!(msg.contains("5"));
-        assert!(msg.contains("1.5e-10") || msg.contains("1.5e-10"));
+        assert!(msg.contains("1.5e-10"));
     }
 }

@@ -279,7 +279,7 @@ impl<F: ReferenceFrame> Direction<F> {
     }
 
     /// Converts to cartesian Direction.
-    pub fn to_cartesian(&self) -> crate::cartesian::Direction<F>
+    pub fn to_cartesian(&self) -> Result<crate::cartesian::Direction<F>, crate::NumericalError>
     where
         F: ReferenceFrame,
     {
@@ -702,7 +702,8 @@ mod tests {
                             cd * origin[i] + sd * (cb * north[i] + sb * east[i])
                         });
                         let cart =
-                            crate::cartesian::Direction::<TestFrame>::new(xyz[0], xyz[1], xyz[2]);
+                            crate::cartesian::Direction::<TestFrame>::new(xyz[0], xyz[1], xyz[2])
+                                .unwrap();
                         let b = Direction::from_cartesian(&cart);
                         // Endpoint conversion errors are amplified by 1/sin(distance),
                         // at most ~58 here; 4096 eps also covers pole conditioning.
@@ -780,7 +781,7 @@ mod tests {
     fn roundtrip_spherical_cartesian_direction() {
         let original =
             Direction::<TestFrame>::new_unchecked(Degrees::new(45.0), Degrees::new(30.0));
-        let cartesian = original.to_cartesian();
+        let cartesian = original.to_cartesian().unwrap();
         let recovered = Direction::from_cartesian(&cartesian);
 
         assert!(
@@ -801,13 +802,13 @@ mod tests {
     fn roundtrip_at_poles() {
         // North pole
         let north = Direction::<TestFrame>::new_unchecked(Degrees::new(90.0), Degrees::new(0.0));
-        let cart_n = north.to_cartesian();
+        let cart_n = north.to_cartesian().unwrap();
         let recovered_n = Direction::from_cartesian(&cart_n);
         assert!((recovered_n.polar.value() - 90.0).abs() < EPS);
 
         // South pole
         let south = Direction::<TestFrame>::new_unchecked(Degrees::new(-90.0), Degrees::new(0.0));
-        let cart_s = south.to_cartesian();
+        let cart_s = south.to_cartesian().unwrap();
         let recovered_s = Direction::from_cartesian(&cart_s);
         assert!((recovered_s.polar.value() - (-90.0)).abs() < EPS);
     }
@@ -816,13 +817,13 @@ mod tests {
     fn roundtrip_at_azimuth_boundaries() {
         // At azimuth = 0
         let dir0 = Direction::<TestFrame>::new_unchecked(Degrees::new(30.0), Degrees::new(0.0));
-        let cart0 = dir0.to_cartesian();
+        let cart0 = dir0.to_cartesian().unwrap();
         let rec0 = Direction::from_cartesian(&cart0);
         assert!((rec0.azimuth.value() - 0.0).abs() < EPS);
 
         // Near azimuth = 360 (should wrap to near 0)
         let dir360 = Direction::<TestFrame>::new_unchecked(Degrees::new(30.0), Degrees::new(359.9));
-        let cart360 = dir360.to_cartesian();
+        let cart360 = dir360.to_cartesian().unwrap();
         let rec360 = Direction::from_cartesian(&cart360);
         assert!((rec360.azimuth.value() - 359.9).abs() < EPS);
     }

@@ -139,8 +139,7 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 
 impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     #[inline]
-    #[must_use]
-    pub fn normalize(&self) -> Option<Direction<F>> {
+    pub fn normalize(&self) -> Result<Direction<F>, crate::NumericalError> {
         Direction::try_new(self.x().value(), self.y().value())
     }
 }
@@ -198,6 +197,19 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
         &self.center_params
     }
 
+    /// Computes a displacement after checking that both positions use the same center parameters.
+    pub fn checked_sub(
+        &self,
+        rhs: &Self,
+    ) -> Result<Displacement<F, U>, crate::cartesian::CenterParamsMismatchError> {
+        if self.center_params != rhs.center_params {
+            return Err(crate::cartesian::CenterParamsMismatchError {
+                operation: "planar position subtraction",
+            });
+        }
+        Ok(Vector::from_components((self.xy - rhs.xy).components()))
+    }
+
     #[inline]
     #[must_use]
     pub fn x(&self) -> Quantity<U> {
@@ -252,7 +264,7 @@ where
 
 impl<C, F, U> Sub for Position<C, F, U>
 where
-    C: ReferenceCenter,
+    C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
 {
@@ -260,10 +272,6 @@ where
 
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
-        assert!(
-            self.center_params == rhs.center_params,
-            "Cannot subtract positions with different center parameters"
-        );
         Vector::from_components((self.xy - rhs.xy).components())
     }
 }
@@ -271,10 +279,9 @@ where
 forward_ref_binop! {
     impl[C, F, U] Sub, sub for Position<C, F, U>, Position<C, F, U>
     where (
-        C: ReferenceCenter,
+        C: ReferenceCenter<Params = ()>,
         F: ReferenceFrame,
         U: LengthUnit,
-        C::Params: Copy,
     )
 }
 
@@ -336,28 +343,31 @@ forward_ref_binop! {
 
 impl<F: ReferenceFrame> Direction<F> {
     #[inline]
-    #[must_use]
-    pub fn new(x: f64, y: f64) -> Self {
-        Self::try_new(x, y).expect("Cannot create Direction from zero vector")
+    pub fn new(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
+        Self::try_new(x, y)
     }
 
+    /// Normalizes finite, nonzero components.
     #[inline]
-    #[must_use]
-    pub fn try_new(x: f64, y: f64) -> Option<Self> {
-        let mag = x.hypot(y);
-        if mag < f64::MIN_POSITIVE {
-            None
-        } else {
-            Some(Self::new_unit(x / mag, y / mag))
+    pub fn try_new(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
+        crate::numerical::normalize([x, y]).map(Self::from_unit_components)
+    }
+
+    /// Validates that finite components have unit norm within `1e-10`.
+    #[inline]
+    pub fn new_unit(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
+        if !x.is_finite() || !y.is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
         }
+        if (x.hypot(y) - 1.0).abs() > 1e-10 {
+            return Err(crate::NumericalError::InvalidCoordinates);
+        }
+        Ok(Self::from_unit_components([x, y]))
     }
 
-    #[inline]
-    #[must_use]
-    pub fn new_unit(x: f64, y: f64) -> Self {
-        debug_assert!((x.hypot(y) - 1.0).abs() <= 1e-10);
+    fn from_unit_components(xy: [f64; 2]) -> Self {
         Self {
-            xy: [x, y],
+            xy,
             _frame: PhantomData,
         }
     }
@@ -408,7 +418,7 @@ impl<F: ReferenceFrame> Mul<Direction<F>> for Rotation2 {
     #[inline]
     fn mul(self, rhs: Direction<F>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x(), rhs.y()]);
-        Direction::new(x, y)
+        Direction::from_unit_components([x, y])
     }
 }
 
@@ -533,12 +543,12 @@ mod tests {
     #[test]
     fn rotation_translation_isometry() {
         let p = Position::<TestCenter, TestFrame, Meter>::new(1.0, 0.0);
-        let rotated = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)) * p;
+        let rotated = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap() * p;
         assert!(rotated.x().value().abs() < 1e-12);
         assert!((rotated.y().value() - 1.0).abs() < 1e-12);
 
         let iso = Isometry2::new(
-            Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)),
+            Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap(),
             Translation2::<Meter>::new(1.0, 2.0),
         );
         let result = iso * p;
@@ -548,7 +558,7 @@ mod tests {
 
     #[test]
     fn direction_normalizes_and_scales() {
-        let dir = Direction::<TestFrame>::new(3.0, 4.0);
+        let dir = Direction::<TestFrame>::new(3.0, 4.0).unwrap();
         assert!((dir.x() - 0.6).abs() < 1e-12);
         assert!((dir.y() - 0.8).abs() < 1e-12);
         let displacement = dir.scale(Quantity::<Meter>::new(10.0));
@@ -615,7 +625,7 @@ mod tests {
     #[test]
     fn vector_normalize_zero_returns_none() {
         let v = Vector::<TestFrame, Meter>::new(0.0, 0.0);
-        assert!(v.normalize().is_none());
+        assert!(v.normalize().is_err());
     }
 
     #[test]
@@ -661,27 +671,27 @@ mod tests {
 
     #[test]
     fn direction_try_new_zero_returns_none() {
-        assert!(Direction::<TestFrame>::try_new(0.0, 0.0).is_none());
+        assert!(Direction::<TestFrame>::try_new(0.0, 0.0).is_err());
     }
 
     #[test]
     fn direction_new_unit() {
-        let dir = Direction::<TestFrame>::new_unit(1.0, 0.0);
+        let dir = Direction::<TestFrame>::new_unit(1.0, 0.0).unwrap();
         assert_eq!(dir.x(), 1.0);
         assert_eq!(dir.y(), 0.0);
     }
 
     #[test]
     fn direction_angle() {
-        let dir = Direction::<TestFrame>::new(1.0, 0.0);
+        let dir = Direction::<TestFrame>::new(1.0, 0.0).unwrap();
         assert!((dir.angle().value()).abs() < 1e-12);
-        let dir_up = Direction::<TestFrame>::new(0.0, 1.0);
+        let dir_up = Direction::<TestFrame>::new(0.0, 1.0).unwrap();
         assert!((dir_up.angle().value() - core::f64::consts::FRAC_PI_2).abs() < 1e-12);
     }
 
     #[test]
     fn rotation2_mul_vector() {
-        let r = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2));
+        let r = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap();
         let v = Vector::<TestFrame, Meter>::new(1.0, 0.0);
         let rv = r * v;
         assert!(rv.x().value().abs() < 1e-12);
@@ -690,8 +700,8 @@ mod tests {
 
     #[test]
     fn rotation2_mul_direction() {
-        let r = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2));
-        let d = Direction::<TestFrame>::new(1.0, 0.0);
+        let r = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap();
+        let d = Direction::<TestFrame>::new(1.0, 0.0).unwrap();
         let rd = r * d;
         assert!(rd.x().abs() < 1e-12);
         assert!((rd.y() - 1.0).abs() < 1e-12);

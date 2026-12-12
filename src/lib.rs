@@ -179,6 +179,8 @@ pub mod ellipsoidal;
 
 // Affine operators (rotation, translation, isometry)
 pub mod algebra;
+mod numerical;
+pub use numerical::NumericalError;
 pub mod ops;
 pub mod planar;
 

@@ -345,19 +345,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 
     /// Computes the distance to another position in the same center and frame.
     ///
-    /// # Panics
-    ///
-    /// Panics if the two positions carry different `center_params` values.
-    /// The panic message includes the center type name and a debug print of
-    /// both `center_params` to aid diagnosis. For a non-panicking alternative,
-    /// use [`try_distance_to`](Self::try_distance_to), which returns a
-    /// [`CenterParamsMismatchError`] instead.
-    ///
-    /// # Note on Parameterized Centers
-    ///
-    /// This method is only available when the center has no runtime parameters
-    /// (`C::Params = ()`). For parameterized centers use the fallible
-    /// [`try_distance_to`](Self::try_distance_to) instead.
+    /// For runtime-parameterized centers, use [`try_distance_to`](Self::try_distance_to).
     #[inline]
     pub fn distance_to(&self, other: &Self) -> Quantity<U>
     where
@@ -388,9 +376,9 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     /// Note: Directions are frame-only types (no center). This extracts the
     /// normalized direction of the position vector.
     ///
-    /// Returns `None` if the position is at the origin.
+    /// Returns an error if the position is at the origin.
     #[inline]
-    pub fn direction(&self) -> Option<super::Direction<F>> {
+    pub fn direction(&self) -> Result<super::Direction<F>, crate::NumericalError> {
         self.xyz
             .to_raw()
             .try_normalize()
@@ -399,8 +387,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 
     /// Returns the direction, assuming non-zero distance from origin.
     ///
-    /// # Panics
-    /// May produce NaN if the position is at the origin.
+    /// Requires a finite, nonzero norm that is representable without intermediate underflow.
     #[inline]
     pub fn direction_unchecked(&self) -> super::Direction<F> {
         super::Direction::from_xyz_unchecked(self.xyz.to_raw().normalize_unchecked())
@@ -410,18 +397,20 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     ///
     /// Returns a spherical position with the same center and frame,
     /// with (polar, azimuth, distance) computed from (x, y, z).
-    #[must_use]
     #[inline]
-    pub fn to_spherical(&self) -> crate::spherical::Position<C, F, U> {
+    pub fn to_spherical(
+        &self,
+    ) -> Result<crate::spherical::Position<C, F, U>, crate::NumericalError> {
         crate::spherical::Position::from_cartesian(self)
     }
 
     /// Constructs a Cartesian position from spherical coordinates.
     ///
     /// This is equivalent to `spherical_pos.to_cartesian()`.
-    #[must_use]
     #[inline]
-    pub fn from_spherical(sph: &crate::spherical::Position<C, F, U>) -> Self {
+    pub fn from_spherical(
+        sph: &crate::spherical::Position<C, F, U>,
+    ) -> Result<Self, crate::NumericalError> {
         sph.to_cartesian()
     }
 }
@@ -748,8 +737,8 @@ mod tests {
     #[test]
     fn test_position_spherical_roundtrip() {
         let pos = TestPos::new(1.0, 1.0, 1.0);
-        let sph = pos.to_spherical();
-        let back = TestPos::from_spherical(&sph);
+        let sph = pos.to_spherical().unwrap();
+        let back = TestPos::from_spherical(&sph).unwrap();
         assert!((back.x().value() - pos.x().value()).abs() < 1e-12);
         assert!((back.y().value() - pos.y().value()).abs() < 1e-12);
         assert!((back.z().value() - pos.z().value()).abs() < 1e-12);

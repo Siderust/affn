@@ -7,7 +7,7 @@ use qtty::angular::Radians;
 use qtty::Unit;
 
 #[cfg(not(feature = "std"))]
-use qtty::{Real, Transcendental};
+use qtty::Transcendental;
 
 /// A 3x3 rotation matrix for orientation transforms.
 ///
@@ -29,7 +29,7 @@ use qtty::{Real, Transcendental};
 /// use core::f64::consts::FRAC_PI_2;
 ///
 /// // Rotate 90° around the Z axis
-/// let rot = Rotation3::rz(Radians::new(FRAC_PI_2));
+/// let rot = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
 /// let x_axis = [1.0, 0.0, 0.0];
 /// let rotated = rot.apply_array(x_axis);
 ///
@@ -70,18 +70,17 @@ impl Rotation3 {
 
     /// Creates a rotation matrix from raw row-major data, validating orthogonality.
     ///
-    /// Returns `None` if `m` is not a proper rotation matrix (i.e., `Mᵀ·M` is not
+    /// Returns an error if `m` is not a proper rotation matrix (i.e., `Mᵀ·M` is not
     /// close to the identity within tolerance `1e-7`, or `det(M)` is not close to +1).
     ///
     /// # Arguments
     /// - `m`: A 3x3 array in row-major order where `m[row][col]`.
     #[inline]
-    #[must_use]
-    pub fn try_from_matrix(m: [[f64; 3]; 3]) -> Option<Self> {
+    pub fn try_from_matrix(m: [[f64; 3]; 3]) -> Result<Self, crate::NumericalError> {
         const TOL: f64 = 1e-7;
 
         if !m.iter().flatten().all(|value| value.is_finite()) {
-            return None;
+            return Err(crate::NumericalError::NonFiniteInput);
         }
 
         // Check Mᵀ·M ≈ I
@@ -90,7 +89,7 @@ impl Rotation3 {
                 let dot: f64 = m[0][i] * m[0][j] + m[1][i] * m[1][j] + m[2][i] * m[2][j];
                 let expected = if i == j { 1.0 } else { 0.0 };
                 if !dot.is_finite() || (dot - expected).abs() > TOL {
-                    return None;
+                    return Err(crate::NumericalError::InvalidRotation);
                 }
             }
         }
@@ -100,10 +99,10 @@ impl Rotation3 {
             - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
             + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
         if !det.is_finite() || (det - 1.0).abs() > TOL {
-            return None;
+            return Err(crate::NumericalError::InvalidRotation);
         }
 
-        Some(Self { m })
+        Ok(Self { m })
     }
 
     /// Creates a rotation from an axis-angle representation.
@@ -117,27 +116,22 @@ impl Rotation3 {
     /// # Returns
     /// A rotation matrix representing the given axis-angle rotation.
     #[inline]
-    #[must_use]
-    pub fn from_axis_angle(axis: [f64; 3], angle: Radians) -> Self {
-        let [x, y, z] = axis;
-        let mag = (x * x + y * y + z * z).sqrt();
-        if mag < f64::EPSILON {
-            return Self::IDENTITY;
+    pub fn from_axis_angle(axis: [f64; 3], angle: Radians) -> Result<Self, crate::NumericalError> {
+        if !angle.value().is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
         }
-
-        // Normalize axis
-        let (x, y, z) = (x / mag, y / mag, z / mag);
+        let [x, y, z] = crate::numerical::normalize(axis)?;
 
         let (s, c) = angle.sin_cos();
         let t = 1.0 - c;
 
-        Self {
+        Ok(Self {
             m: [
                 [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
                 [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
                 [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
             ],
-        }
+        })
     }
 
     /// Creates a rotation around the X axis.
@@ -186,8 +180,14 @@ impl Rotation3 {
     /// - `y`: Rotation around Y axis.
     /// - `z`: Rotation around Z axis.
     #[inline]
-    #[must_use]
-    pub fn from_euler_xyz(x: Radians, y: Radians, z: Radians) -> Self {
+    pub fn from_euler_xyz(
+        x: Radians,
+        y: Radians,
+        z: Radians,
+    ) -> Result<Self, crate::NumericalError> {
+        if ![x, y, z].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (sx, cx) = x.sin_cos();
         let (sy, cy) = y.sin_cos();
         let (sz, cz) = z.sin_cos();
@@ -195,13 +195,13 @@ impl Rotation3 {
         // M = Rz(z) * Ry(y) * Rx(x) — fused
         let cz_sy = cz * sy;
         let sz_sy = sz * sy;
-        Self {
+        Ok(Self {
             m: [
                 [cz * cy, cz_sy * sx - sz * cx, cz_sy * cx + sz * sx],
                 [sz * cy, sz_sy * sx + cz * cx, sz_sy * cx - cz * sx],
                 [-sy, cy * sx, cy * cx],
             ],
-        }
+        })
     }
 
     /// Creates a rotation from Euler angles (ZXZ convention).
@@ -215,8 +215,14 @@ impl Rotation3 {
     /// - `x`: Rotation around X axis.
     /// - `z2`: Second rotation around Z axis.
     #[inline]
-    #[must_use]
-    pub fn from_euler_zxz(z1: Radians, x: Radians, z2: Radians) -> Self {
+    pub fn from_euler_zxz(
+        z1: Radians,
+        x: Radians,
+        z2: Radians,
+    ) -> Result<Self, crate::NumericalError> {
+        if ![z1, x, z2].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         // Rz(z2) * Rx(x) * Rz(z1) has the same structure as Rz * Rx * Rz
         // which is the transpose pattern of fused_rx_rz_rx with swapped roles.
         // Compute directly:
@@ -226,36 +232,42 @@ impl Rotation3 {
 
         let c2_cx = c2 * cx;
         let s2_cx = s2 * cx;
-        Self {
+        Ok(Self {
             m: [
                 [c2 * c1 - s2_cx * s1, -(c2 * s1 + s2_cx * c1), s2 * sx],
                 [s2 * c1 + c2_cx * s1, -(s2 * s1) + c2_cx * c1, -c2 * sx],
                 [sx * s1, sx * c1, cx],
             ],
-        }
+        })
     }
 
     // ─── Typed-angle constructors (Radians from qtty) ───
 
     /// Creates a rotation around the X axis from a typed `Radians` angle.
     #[inline]
-    #[must_use]
-    pub fn rx(angle: Radians) -> Self {
-        Self::from_x_rotation(angle.value())
+    pub fn rx(angle: Radians) -> Result<Self, crate::NumericalError> {
+        if ![angle].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        Ok(Self::from_x_rotation(angle.value()))
     }
 
     /// Creates a rotation around the Y axis from a typed `Radians` angle.
     #[inline]
-    #[must_use]
-    pub fn ry(angle: Radians) -> Self {
-        Self::from_y_rotation(angle.value())
+    pub fn ry(angle: Radians) -> Result<Self, crate::NumericalError> {
+        if ![angle].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        Ok(Self::from_y_rotation(angle.value()))
     }
 
     /// Creates a rotation around the Z axis from a typed `Radians` angle.
     #[inline]
-    #[must_use]
-    pub fn rz(angle: Radians) -> Self {
-        Self::from_z_rotation(angle.value())
+    pub fn rz(angle: Radians) -> Result<Self, crate::NumericalError> {
+        if ![angle].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        Ok(Self::from_z_rotation(angle.value()))
     }
 
     /// Returns the transpose (inverse) of this rotation.
@@ -332,7 +344,7 @@ impl Rotation3 {
     /// impl ReferenceFrame for FrameA { fn frame_name() -> &'static str { "A" } }
     /// impl ReferenceFrame for FrameB { fn frame_name() -> &'static str { "B" } }
     ///
-    /// let rot = Rotation3::rz(qtty::angular::Radians::new(FRAC_PI_2));
+    /// let rot = Rotation3::rz(qtty::angular::Radians::new(FRAC_PI_2)).unwrap();
     /// let v = Displacement::<FrameA, Kilometer>::new(1.0, 0.0, 0.0);
     /// let rotated: Displacement<FrameB, Kilometer> = rot.apply_vec(v);
     /// assert!((rotated.x().value() - 0.0).abs() < 1e-10);
@@ -365,7 +377,7 @@ impl Rotation3 {
 
     /// Constructs the rotation `Rx(a) · Rz(b)` directly.
     ///
-    /// Faster than `Rotation3::rx(a) * Rotation3::rz(b)` because it avoids
+    /// Faster than `Rotation3::rx(a).unwrap() * Rotation3::rz(b).unwrap()` because it avoids
     /// the intermediate 3×3 matrix multiply and computes each element
     /// from trig products.
     ///
@@ -373,39 +385,43 @@ impl Rotation3 {
     /// - `a`: Angle for the X rotation (applied second / left factor).
     /// - `b`: Angle for the Z rotation (applied first / right factor).
     #[inline]
-    #[must_use]
-    pub fn fused_rx_rz(a: Radians, b: Radians) -> Self {
+    pub fn fused_rx_rz(a: Radians, b: Radians) -> Result<Self, crate::NumericalError> {
+        if ![a, b].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
-        Self {
+        Ok(Self {
             m: [
                 [cb, -sb, 0.0],
                 [ca * sb, ca * cb, -sa],
                 [sa * sb, sa * cb, ca],
             ],
-        }
+        })
     }
 
     /// Constructs the rotation `Rz(a) · Rx(b)` directly.
     ///
-    /// Faster than `Rotation3::rz(a) * Rotation3::rx(b)` because it avoids
+    /// Faster than `Rotation3::rz(a).unwrap() * Rotation3::rx(b).unwrap()` because it avoids
     /// the intermediate 3×3 matrix multiply.
     ///
     /// # Arguments
     /// - `a`: Angle for the Z rotation (applied second / left factor).
     /// - `b`: Angle for the X rotation (applied first / right factor).
     #[inline]
-    #[must_use]
-    pub fn fused_rz_rx(a: Radians, b: Radians) -> Self {
+    pub fn fused_rz_rx(a: Radians, b: Radians) -> Result<Self, crate::NumericalError> {
+        if ![a, b].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
-        Self {
+        Ok(Self {
             m: [
                 [ca, -sa * cb, sa * sb],
                 [sa, ca * cb, -ca * sb],
                 [0.0, sb, cb],
             ],
-        }
+        })
     }
 
     /// Constructs the rotation `Rx(a) · Rz(b) · Rx(c)` directly.
@@ -420,8 +436,14 @@ impl Rotation3 {
     /// - `b`: Angle for the Z rotation (middle).
     /// - `c`: Angle for the inner X rotation (right).
     #[inline]
-    #[must_use]
-    pub fn fused_rx_rz_rx(a: Radians, b: Radians, c: Radians) -> Self {
+    pub fn fused_rx_rz_rx(
+        a: Radians,
+        b: Radians,
+        c: Radians,
+    ) -> Result<Self, crate::NumericalError> {
+        if ![a, b, c].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
         let (sc, cc) = c.sin_cos();
@@ -432,13 +454,13 @@ impl Rotation3 {
         // Row 2: [sa*sb, sa*cb*cc + ca*sc, -sa*cb*sc + ca*cc]
         let ca_cb = ca * cb;
         let sa_cb = sa * cb;
-        Self {
+        Ok(Self {
             m: [
                 [cb, -sb * cc, sb * sc],
                 [ca * sb, ca_cb * cc - sa * sc, -(ca_cb * sc + sa * cc)],
                 [sa * sb, sa_cb * cc + ca * sc, -(sa_cb * sc) + ca * cc],
             ],
-        }
+        })
     }
 
     /// Constructs the rotation `Rz(a) · Ry(b) · Rz(c)` directly.
@@ -450,8 +472,14 @@ impl Rotation3 {
     /// - `b`: Angle for the Y rotation (middle).
     /// - `c`: Angle for the inner Z rotation (right).
     #[inline]
-    #[must_use]
-    pub fn fused_rz_ry_rz(a: Radians, b: Radians, c: Radians) -> Self {
+    pub fn fused_rz_ry_rz(
+        a: Radians,
+        b: Radians,
+        c: Radians,
+    ) -> Result<Self, crate::NumericalError> {
+        if ![a, b, c].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
         let (sc, cc) = c.sin_cos();
@@ -459,13 +487,13 @@ impl Rotation3 {
         // M = Rz(a) * Ry(b) * Rz(c)
         let ca_cb = ca * cb;
         let sa_cb = sa * cb;
-        Self {
+        Ok(Self {
             m: [
                 [ca_cb * cc - sa * sc, -(ca_cb * sc + sa * cc), ca * sb],
                 [sa_cb * cc + ca * sc, -(sa_cb * sc) + ca * cc, sa * sb],
                 [-sb * cc, sb * sc, cb],
             ],
-        }
+        })
     }
 
     /// Constructs the Fukushima-Williams rotation `Rx(a) · Rz(b) · Rx(c) · Rz(d)` directly.
@@ -487,8 +515,15 @@ impl Rotation3 {
     /// - `c`: Angle for the inner X rotation (e.g., −φ̄).
     /// - `d`: Angle for the innermost Z rotation (e.g., −γ̄).
     #[inline]
-    #[must_use]
-    pub fn fused_rx_rz_rx_rz(a: Radians, b: Radians, c: Radians, d: Radians) -> Self {
+    pub fn fused_rx_rz_rx_rz(
+        a: Radians,
+        b: Radians,
+        c: Radians,
+        d: Radians,
+    ) -> Result<Self, crate::NumericalError> {
+        if ![a, b, c, d].iter().all(|angle| angle.value().is_finite()) {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
         let (sc, cc) = c.sin_cos();
@@ -524,7 +559,7 @@ impl Rotation3 {
         let p20 = sa * sb;
         let p21 = sa_cb * cc + ca * sc;
 
-        Self {
+        Ok(Self {
             m: [
                 [p00 * cd + p01 * sd, -p00 * sd + p01 * cd, sb_sc],
                 [
@@ -538,7 +573,7 @@ impl Rotation3 {
                     -(sa_cb * sc) + ca * cc,
                 ],
             ],
-        }
+        })
     }
 }
 
@@ -610,7 +645,7 @@ mod tests {
 
     #[test]
     fn test_rotation_z_90() {
-        let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let x = [1.0, 0.0, 0.0];
         let result = r.apply_array(x);
         assert_array_eq(result, [0.0, 1.0, 0.0], "X-axis should rotate to Y-axis");
@@ -618,7 +653,7 @@ mod tests {
 
     #[test]
     fn test_rotation_x_90() {
-        let r = Rotation3::rx(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rx(Radians::new(FRAC_PI_2)).unwrap();
         let y = [0.0, 1.0, 0.0];
         let result = r.apply_array(y);
         assert_array_eq(result, [0.0, 0.0, 1.0], "Y-axis should rotate to Z-axis");
@@ -626,7 +661,7 @@ mod tests {
 
     #[test]
     fn test_rotation_y_90() {
-        let r = Rotation3::ry(Radians::new(FRAC_PI_2));
+        let r = Rotation3::ry(Radians::new(FRAC_PI_2)).unwrap();
         let z = [0.0, 0.0, 1.0];
         let result = r.apply_array(z);
         assert_array_eq(result, [1.0, 0.0, 0.0], "Z-axis should rotate to X-axis");
@@ -634,7 +669,7 @@ mod tests {
 
     #[test]
     fn test_rotation_axis_angle() {
-        let r = Rotation3::from_axis_angle([0.0, 0.0, 1.0], Radians::new(PI));
+        let r = Rotation3::from_axis_angle([0.0, 0.0, 1.0], Radians::new(PI)).unwrap();
         let x = [1.0, 0.0, 0.0];
         let result = r.apply_array(x);
         assert_array_eq(result, [-1.0, 0.0, 0.0], "180° around Z should flip X");
@@ -642,7 +677,7 @@ mod tests {
 
     #[test]
     fn test_rotation_inverse() {
-        let r = Rotation3::rz(Radians::new(0.7));
+        let r = Rotation3::rz(Radians::new(0.7)).unwrap();
         let r_inv = r.inverse();
         let composed = r.compose(&r_inv);
 
@@ -653,7 +688,7 @@ mod tests {
 
     #[test]
     fn test_rotation_composition() {
-        let r90 = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r90 = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let r180 = r90.compose(&r90);
 
         let x = [1.0, 0.0, 0.0];
@@ -663,7 +698,7 @@ mod tests {
 
     #[test]
     fn test_rotation_xyz_type() {
-        let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let xyz = XYZ::new(1.0, 0.0, 0.0);
         let result = r.apply_xyz(xyz);
         assert!((result.x()).abs() < EPSILON);
@@ -675,17 +710,19 @@ mod tests {
     fn test_rotation_euler_and_matrix_helpers() {
         let v = [1.0, 2.0, 3.0];
         let r_xyz =
-            Rotation3::from_euler_xyz(Radians::new(0.1), Radians::new(0.2), Radians::new(0.3));
-        let manual = Rotation3::rz(Radians::new(0.3))
-            * Rotation3::ry(Radians::new(0.2))
-            * Rotation3::rx(Radians::new(0.1));
+            Rotation3::from_euler_xyz(Radians::new(0.1), Radians::new(0.2), Radians::new(0.3))
+                .unwrap();
+        let manual = Rotation3::rz(Radians::new(0.3)).unwrap()
+            * Rotation3::ry(Radians::new(0.2)).unwrap()
+            * Rotation3::rx(Radians::new(0.1)).unwrap();
         assert_array_eq(r_xyz.apply_array(v), manual.apply_array(v), "Euler XYZ");
 
         let r_zxz =
-            Rotation3::from_euler_zxz(Radians::new(0.1), Radians::new(0.2), Radians::new(0.3));
-        let manual_zxz = Rotation3::rz(Radians::new(0.3))
-            * Rotation3::rx(Radians::new(0.2))
-            * Rotation3::rz(Radians::new(0.1));
+            Rotation3::from_euler_zxz(Radians::new(0.1), Radians::new(0.2), Radians::new(0.3))
+                .unwrap();
+        let manual_zxz = Rotation3::rz(Radians::new(0.3)).unwrap()
+            * Rotation3::rx(Radians::new(0.2)).unwrap()
+            * Rotation3::rz(Radians::new(0.1)).unwrap();
         assert_array_eq(r_zxz.apply_array(v), manual_zxz.apply_array(v), "Euler ZXZ");
 
         let identity = Rotation3::default();
@@ -699,24 +736,26 @@ mod tests {
     fn test_try_from_matrix_rejects_non_orthogonal() {
         // Scaling matrix — not orthogonal
         let bad = [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]];
-        assert!(Rotation3::try_from_matrix(bad).is_none());
+        assert!(Rotation3::try_from_matrix(bad).is_err());
 
         // Reflection (det = -1)
         let refl = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        assert!(Rotation3::try_from_matrix(refl).is_none());
+        assert!(Rotation3::try_from_matrix(refl).is_err());
 
         // Non-finite input
         let nan = [[f64::NAN, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        assert!(Rotation3::try_from_matrix(nan).is_none());
+        assert!(Rotation3::try_from_matrix(nan).is_err());
 
         // Valid rotation: Rz(π/2)
-        let rz = *Rotation3::rz(Radians::new(core::f64::consts::FRAC_PI_2)).as_matrix();
-        assert!(Rotation3::try_from_matrix(rz).is_some());
+        let rz = *Rotation3::rz(Radians::new(core::f64::consts::FRAC_PI_2))
+            .unwrap()
+            .as_matrix();
+        assert!(Rotation3::try_from_matrix(rz).is_ok());
     }
 
     #[test]
     fn test_rotation_mul_f64_array() {
-        let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let result = r * [1.0, 0.0, 0.0];
         assert_array_eq(result, [0.0, 1.0, 0.0], "Rotation * [f64; 3]");
     }
@@ -725,7 +764,7 @@ mod tests {
     fn test_rotation_mul_quantity_array() {
         use qtty::units::Meter;
         use qtty::Quantity;
-        let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let v = [
             Quantity::<Meter>::new(1.0),
             Quantity::<Meter>::new(0.0),
@@ -741,7 +780,7 @@ mod tests {
     fn test_rotation_mul_xyz_quantity() {
         use qtty::units::Meter;
         use qtty::Quantity;
-        let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let xyz: XYZ<Quantity<Meter>> = XYZ::new(
             Quantity::<Meter>::new(1.0),
             Quantity::<Meter>::new(0.0),
@@ -757,7 +796,7 @@ mod tests {
     fn test_rotation_mul_quantity_preserves_unit() {
         use qtty::units::Kilometer;
         use qtty::Quantity;
-        let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+        let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let v = [
             Quantity::<Kilometer>::new(3.0),
             Quantity::<Kilometer>::new(0.0),
@@ -773,7 +812,7 @@ mod tests {
     fn test_rotation_mul_quantity_roundtrip() {
         use qtty::units::Meter;
         use qtty::Quantity;
-        let r = Rotation3::rz(Radians::new(0.7));
+        let r = Rotation3::rz(Radians::new(0.7)).unwrap();
         let r_inv = r.inverse();
         let v = [
             Quantity::<Meter>::new(1.0),
@@ -810,8 +849,8 @@ mod tests {
     fn test_fused_rx_rz() {
         let a = Radians::new(0.409_092_804);
         let b = Radians::new(0.001_234_567);
-        let naive = Rotation3::rx(a) * Rotation3::rz(b);
-        let fused = Rotation3::fused_rx_rz(a, b);
+        let naive = Rotation3::rx(a).unwrap() * Rotation3::rz(b).unwrap();
+        let fused = Rotation3::fused_rx_rz(a, b).unwrap();
         assert_matrix_eq(&naive, &fused, "fused_rx_rz");
     }
 
@@ -819,8 +858,8 @@ mod tests {
     fn test_fused_rz_rx() {
         let a = Radians::new(1.234_567_890);
         let b = Radians::new(-0.123_456_789);
-        let naive = Rotation3::rz(a) * Rotation3::rx(b);
-        let fused = Rotation3::fused_rz_rx(a, b);
+        let naive = Rotation3::rz(a).unwrap() * Rotation3::rx(b).unwrap();
+        let fused = Rotation3::fused_rz_rx(a, b).unwrap();
         assert_matrix_eq(&naive, &fused, "fused_rz_rx");
     }
 
@@ -829,8 +868,9 @@ mod tests {
         let a = Radians::new(0.409_092_804);
         let b = Radians::new(0.001_234_567);
         let c = Radians::new(-0.409_000_000);
-        let naive = Rotation3::rx(a) * Rotation3::rz(b) * Rotation3::rx(c);
-        let fused = Rotation3::fused_rx_rz_rx(a, b, c);
+        let naive =
+            Rotation3::rx(a).unwrap() * Rotation3::rz(b).unwrap() * Rotation3::rx(c).unwrap();
+        let fused = Rotation3::fused_rx_rz_rx(a, b, c).unwrap();
         assert_matrix_eq(&naive, &fused, "fused_rx_rz_rx");
     }
 
@@ -839,8 +879,9 @@ mod tests {
         let a = Radians::new(0.409_092_804);
         let b = Radians::new(-0.001_234_567);
         let c = Radians::new(0.000_012_345);
-        let naive = Rotation3::rz(a) * Rotation3::ry(b) * Rotation3::rz(c);
-        let fused = Rotation3::fused_rz_ry_rz(a, b, c);
+        let naive =
+            Rotation3::rz(a).unwrap() * Rotation3::ry(b).unwrap() * Rotation3::rz(c).unwrap();
+        let fused = Rotation3::fused_rz_ry_rz(a, b, c).unwrap();
         assert_matrix_eq(&naive, &fused, "fused_rz_ry_rz");
     }
 
@@ -851,9 +892,11 @@ mod tests {
         let psib = Radians::new(0.001_234_567);
         let phib = Radians::new(-0.409_000_000);
         let gamb = Radians::new(-1.234_567_890);
-        let naive =
-            Rotation3::rx(epsa) * Rotation3::rz(psib) * Rotation3::rx(phib) * Rotation3::rz(gamb);
-        let fused = Rotation3::fused_rx_rz_rx_rz(epsa, psib, phib, gamb);
+        let naive = Rotation3::rx(epsa).unwrap()
+            * Rotation3::rz(psib).unwrap()
+            * Rotation3::rx(phib).unwrap()
+            * Rotation3::rz(gamb).unwrap();
+        let fused = Rotation3::fused_rx_rz_rx_rz(epsa, psib, phib, gamb).unwrap();
         assert_matrix_eq(&naive, &fused, "fused_rx_rz_rx_rz");
     }
 
@@ -865,9 +908,11 @@ mod tests {
         let phib = Radians::new(0.409_350_000);
         let psib = Radians::new(0.024_500_000);
         let epsa = Radians::new(0.409_092_804);
-        let naive =
-            Rotation3::rx(epsa) * Rotation3::rz(psib) * Rotation3::rx(-phib) * Rotation3::rz(-gamb);
-        let fused = Rotation3::fused_rx_rz_rx_rz(epsa, psib, -phib, -gamb);
+        let naive = Rotation3::rx(epsa).unwrap()
+            * Rotation3::rz(psib).unwrap()
+            * Rotation3::rx(-phib).unwrap()
+            * Rotation3::rz(-gamb).unwrap();
+        let fused = Rotation3::fused_rx_rz_rx_rz(epsa, psib, -phib, -gamb).unwrap();
         assert_matrix_eq(&naive, &fused, "FW precession");
     }
 
@@ -877,8 +922,10 @@ mod tests {
         let eps = Radians::new(0.409_092_804);
         let dpsi = Radians::new(0.000_012_345);
         let deps = Radians::new(-0.000_006_789);
-        let naive = Rotation3::rx(eps + deps) * Rotation3::rz(dpsi) * Rotation3::rx(-eps);
-        let fused = Rotation3::fused_rx_rz_rx(eps + deps, dpsi, -eps);
+        let naive = Rotation3::rx(eps + deps).unwrap()
+            * Rotation3::rz(dpsi).unwrap()
+            * Rotation3::rx(-eps).unwrap();
+        let fused = Rotation3::fused_rx_rz_rx(eps + deps, dpsi, -eps).unwrap();
         assert_matrix_eq(&naive, &fused, "nutation");
     }
 
@@ -891,8 +938,11 @@ mod tests {
         let c = Radians::new(-0.409_000_000);
         let d = Radians::new(-1.234_567_890);
 
-        let naive = Rotation3::rx(a) * Rotation3::rz(b) * Rotation3::rx(c) * Rotation3::rz(d);
-        let fused = Rotation3::fused_rx_rz_rx_rz(a, b, c, d);
+        let naive = Rotation3::rx(a).unwrap()
+            * Rotation3::rz(b).unwrap()
+            * Rotation3::rx(c).unwrap()
+            * Rotation3::rz(d).unwrap();
+        let fused = Rotation3::fused_rx_rz_rx_rz(a, b, c, d).unwrap();
 
         let v_naive = naive.apply_array(v);
         let v_fused = fused.apply_array(v);
@@ -928,7 +978,7 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_position() {
-            let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+            let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
             let pos = Pos::new(3.0, 0.0, 0.0);
             let result: Pos = r * pos;
             assert!((result.x().value()).abs() < EPSILON);
@@ -938,7 +988,7 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_position_roundtrip() {
-            let r = Rotation3::rz(Radians::new(0.7));
+            let r = Rotation3::rz(Radians::new(0.7)).unwrap();
             let r_inv = r.inverse();
             let pos = Pos::new(1.0, 2.0, 3.0);
             let result = r_inv * (r * pos);
@@ -949,7 +999,7 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_position_reinterpret_frame() {
-            let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+            let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
             let pos_a = Pos::new(1.0, 0.0, 0.0);
             // Rotate and reinterpret to FrameB
             let pos_b: crate::cartesian::Position<Origin, FrameB, Kilometer> =
@@ -960,7 +1010,7 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_vector() {
-            let r = Rotation3::rz(Radians::new(FRAC_PI_2));
+            let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
             let v = Vec3::new(1.0, 0.0, 0.0);
             let result: Vec3 = r * v;
             assert!((result.x().value()).abs() < EPSILON);
@@ -970,7 +1020,7 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_vector_reinterpret_frame() {
-            let r = Rotation3::rx(Radians::new(FRAC_PI_2));
+            let r = Rotation3::rx(Radians::new(FRAC_PI_2)).unwrap();
             let v = Vec3::new(0.0, 1.0, 0.0);
             let v_b: crate::cartesian::Vector<FrameB, Meter> =
                 (r * v).reinterpret_frame::<FrameB>();
@@ -981,8 +1031,8 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_direction() {
-            let r = Rotation3::rz(Radians::new(FRAC_PI_2));
-            let dir = Dir::new(1.0, 0.0, 0.0);
+            let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
+            let dir = Dir::new(1.0, 0.0, 0.0).unwrap();
             let result: Dir = r * dir;
             assert!((result.x()).abs() < EPSILON);
             assert!((result.y() - 1.0).abs() < EPSILON);
@@ -992,8 +1042,9 @@ mod tests {
         #[test]
         fn test_rotation_mul_direction_preserves_norm() {
             let r =
-                Rotation3::from_euler_xyz(Radians::new(0.3), Radians::new(0.7), Radians::new(1.1));
-            let dir = Dir::new(1.0, 2.0, 3.0); // will be normalized
+                Rotation3::from_euler_xyz(Radians::new(0.3), Radians::new(0.7), Radians::new(1.1))
+                    .unwrap();
+            let dir = Dir::new(1.0, 2.0, 3.0).unwrap(); // will be normalized
             let rotated = r * dir;
             let norm = (rotated.x().powi(2) + rotated.y().powi(2) + rotated.z().powi(2)).sqrt();
             assert!((norm - 1.0).abs() < EPSILON, "rotation must preserve norm");
@@ -1001,8 +1052,8 @@ mod tests {
 
         #[test]
         fn test_rotation_mul_direction_reinterpret_frame() {
-            let r = Rotation3::ry(Radians::new(FRAC_PI_2));
-            let dir = Dir::new(0.0, 0.0, 1.0);
+            let r = Rotation3::ry(Radians::new(FRAC_PI_2)).unwrap();
+            let dir = Dir::new(0.0, 0.0, 1.0).unwrap();
             let dir_b: crate::cartesian::Direction<FrameB> =
                 (r * dir).reinterpret_frame::<FrameB>();
             assert!((dir_b.x() - 1.0).abs() < EPSILON);
@@ -1025,7 +1076,7 @@ mod tests {
         fn test_isometry_mul_position() {
             use crate::ops::{Isometry3, Translation3};
             let iso = Isometry3::new(
-                Rotation3::rz(Radians::new(FRAC_PI_2)),
+                Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
                 Translation3::new(10.0, 0.0, 0.0),
             );
             let pos = Pos::new(1.0, 0.0, 0.0);

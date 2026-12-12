@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn from_rotation_has_zero_translation() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2));
+        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let iso = Isometry2::<Meter>::from_rotation(r);
         assert_eq!(iso.translation, Translation2::ZERO);
         assert_eq!(iso.rotation, r);
@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn apply_point_translates_and_rotates() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2));
+        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let t = Translation2::<Meter>::new(1.0, 2.0);
         let iso = Isometry2::new(r, t);
         // rotate [1,0] by 90° → [0,1], then translate by [1,2] → [1,3]
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn apply_vector_rotation_only() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2));
+        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let iso = Isometry2::<Meter>::new(r, Translation2::new(100.0, 200.0));
         // vectors are not affected by translation
         let result = iso.apply_vector([1.0, 0.0]);
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn inverse_roundtrip() {
-        let r = Rotation2::new(Radians::new(0.7));
+        let r = Rotation2::new(Radians::new(0.7)).unwrap();
         let t = Translation2::<Meter>::new(3.0, -5.0);
         let iso = Isometry2::new(r, t);
         let p = [2.0, 3.0];
@@ -182,9 +182,9 @@ mod tests {
 
     #[test]
     fn compose_same_as_mul() {
-        let r1 = Rotation2::new(Radians::new(0.5));
+        let r1 = Rotation2::new(Radians::new(0.5)).unwrap();
         let t1 = Translation2::<Meter>::new(1.0, 0.0);
-        let r2 = Rotation2::new(Radians::new(0.3));
+        let r2 = Rotation2::new(Radians::new(0.3)).unwrap();
         let t2 = Translation2::<Meter>::new(0.0, 2.0);
         let a = Isometry2::new(r1, t1);
         let b = Isometry2::new(r2, t2);
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn mul_array_same_as_apply_point() {
-        let r = Rotation2::new(Radians::new(1.0));
+        let r = Rotation2::new(Radians::new(1.0)).unwrap();
         let t = Translation2::<Meter>::new(2.0, 3.0);
         let iso = Isometry2::new(r, t);
         let p = [4.0, 5.0];

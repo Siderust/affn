@@ -550,7 +550,7 @@ mod tests {
     #[test]
     fn block_diag_rotation6_round_trip() {
         // Rotate by 45° around Z, then rotate back; should recover the original.
-        let r_fwd = Rotation3::rz(Radians::new(core::f64::consts::FRAC_PI_4));
+        let r_fwd = Rotation3::rz(Radians::new(core::f64::consts::FRAC_PI_4)).unwrap();
         let r_bwd = r_fwd.inverse();
 
         let rr = SymmetricFrameMatrix3::<F1>::from_upper([
@@ -606,7 +606,7 @@ mod tests {
     #[test]
     fn block_diag_rotation6_apply_to_state_matrix_identity() {
         // T * I6 * T^T = I6 for any rotation T.
-        let r = Rotation3::rz(Radians::new(1.23));
+        let r = Rotation3::rz(Radians::new(1.23)).unwrap();
         let rot6 = BlockDiagRotation6::<F1>::from_rotation(r);
         let eye6 = FrameMatrix6::<F1>::identity();
         let result: FrameMatrix6<F2> = rot6.apply_to_state_matrix(&eye6);

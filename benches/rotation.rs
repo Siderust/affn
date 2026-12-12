@@ -23,10 +23,10 @@ fn bench_rotation_ops(c: &mut Criterion) {
     let angle_c = Radians::new(-0.000_012_345); // small nutation angle
     let angle_d = Radians::new(1.234_567_890); // arbitrary angle
 
-    let rot_a = Rotation3::rx(angle_a);
-    let rot_b = Rotation3::rz(angle_b);
-    let rot_c = Rotation3::rx(angle_c);
-    let rot_d = Rotation3::rz(angle_d);
+    let rot_a = Rotation3::rx(angle_a).unwrap();
+    let rot_b = Rotation3::rz(angle_b).unwrap();
+    let rot_c = Rotation3::rx(angle_c).unwrap();
+    let rot_d = Rotation3::rz(angle_d).unwrap();
 
     let v = [0.123_456_789, 0.987_654_321, 0.456_789_012];
 
@@ -45,11 +45,11 @@ fn bench_rotation_ops(c: &mut Criterion) {
     // ── Axis constructors ──
 
     group.bench_function("rx (from angle)", |b| {
-        b.iter(|| Rotation3::rx(black_box(angle_a)))
+        b.iter(|| Rotation3::rx(black_box(angle_a)).unwrap())
     });
 
     group.bench_function("rz (from angle)", |b| {
-        b.iter(|| Rotation3::rz(black_box(angle_b)))
+        b.iter(|| Rotation3::rz(black_box(angle_b)).unwrap())
     });
 
     // ── Euler constructors ──
@@ -57,6 +57,7 @@ fn bench_rotation_ops(c: &mut Criterion) {
     group.bench_function("from_euler_zxz", |b| {
         b.iter(|| {
             Rotation3::from_euler_zxz(black_box(angle_a), black_box(angle_b), black_box(angle_c))
+                .unwrap()
         })
     });
 
@@ -65,9 +66,9 @@ fn bench_rotation_ops(c: &mut Criterion) {
     // 3-rotation chain: Rz * Ry * Rz (Meeus precession)
     group.bench_function("chain_3rot (Rz*Ry*Rz)", |b| {
         b.iter(|| {
-            let z = Rotation3::rz(black_box(angle_a));
-            let y = Rotation3::ry(black_box(-angle_b));
-            let z2 = Rotation3::rz(black_box(angle_c));
+            let z = Rotation3::rz(black_box(angle_a)).unwrap();
+            let y = Rotation3::ry(black_box(-angle_b)).unwrap();
+            let z2 = Rotation3::rz(black_box(angle_c)).unwrap();
             z2 * y * z
         })
     });
@@ -75,10 +76,10 @@ fn bench_rotation_ops(c: &mut Criterion) {
     // 4-rotation chain: Rx * Rz * Rx * Rz (Fukushima-Williams precession)
     group.bench_function("chain_4rot (Rx*Rz*Rx*Rz, FW)", |b| {
         b.iter(|| {
-            let r1 = Rotation3::rx(black_box(angle_a));
-            let r2 = Rotation3::rz(black_box(angle_b));
-            let r3 = Rotation3::rx(black_box(-angle_c));
-            let r4 = Rotation3::rz(black_box(-angle_d));
+            let r1 = Rotation3::rx(black_box(angle_a)).unwrap();
+            let r2 = Rotation3::rz(black_box(angle_b)).unwrap();
+            let r3 = Rotation3::rx(black_box(-angle_c)).unwrap();
+            let r4 = Rotation3::rz(black_box(-angle_d)).unwrap();
             r1 * r2 * r3 * r4
         })
     });
@@ -86,10 +87,10 @@ fn bench_rotation_ops(c: &mut Criterion) {
     // 4-rotation chain + apply (full precession + nutation pipeline)
     group.bench_function("chain_4rot + apply", |b| {
         b.iter(|| {
-            let r1 = Rotation3::rx(black_box(angle_a));
-            let r2 = Rotation3::rz(black_box(angle_b));
-            let r3 = Rotation3::rx(black_box(-angle_c));
-            let r4 = Rotation3::rz(black_box(-angle_d));
+            let r1 = Rotation3::rx(black_box(angle_a)).unwrap();
+            let r2 = Rotation3::rz(black_box(angle_b)).unwrap();
+            let r3 = Rotation3::rx(black_box(-angle_c)).unwrap();
+            let r4 = Rotation3::rz(black_box(-angle_d)).unwrap();
             let composed = r1 * r2 * r3 * r4;
             composed.apply_array(black_box(v))
         })
@@ -105,9 +106,9 @@ fn bench_rotation_ops(c: &mut Criterion) {
 
     group.bench_function("chain_3rot (nutation Rx*Rz*Rx)", |b| {
         b.iter(|| {
-            let r_eps = Rotation3::rx(black_box(-angle_a));
-            let r_dpsi = Rotation3::rz(black_box(angle_c));
-            let r_eps_true = Rotation3::rx(black_box(angle_a + angle_c));
+            let r_eps = Rotation3::rx(black_box(-angle_a)).unwrap();
+            let r_dpsi = Rotation3::rz(black_box(angle_c)).unwrap();
+            let r_eps_true = Rotation3::rx(black_box(angle_a + angle_c)).unwrap();
             r_eps_true * r_dpsi * r_eps
         })
     });
@@ -117,14 +118,14 @@ fn bench_rotation_ops(c: &mut Criterion) {
     group.bench_function("full_prec_nut_chain (7 rot)", |b| {
         b.iter(|| {
             // FW precession: 4 rotations
-            let fw = Rotation3::rx(black_box(angle_a))
-                * Rotation3::rz(black_box(angle_b))
-                * Rotation3::rx(black_box(-angle_c))
-                * Rotation3::rz(black_box(-angle_d));
+            let fw = Rotation3::rx(black_box(angle_a)).unwrap()
+                * Rotation3::rz(black_box(angle_b)).unwrap()
+                * Rotation3::rx(black_box(-angle_c)).unwrap()
+                * Rotation3::rz(black_box(-angle_d)).unwrap();
             // Nutation: 3 rotations
-            let nut = Rotation3::rx(black_box(angle_a + angle_c))
-                * Rotation3::rz(black_box(angle_c))
-                * Rotation3::rx(black_box(-angle_a));
+            let nut = Rotation3::rx(black_box(angle_a + angle_c)).unwrap()
+                * Rotation3::rz(black_box(angle_c)).unwrap()
+                * Rotation3::rx(black_box(-angle_a)).unwrap();
             // Compose and apply
             let total = nut * fw;
             total.apply_array(black_box(v))
@@ -134,11 +135,11 @@ fn bench_rotation_ops(c: &mut Criterion) {
     // ── Fused constructors ──
 
     group.bench_function("fused_rx_rz", |b| {
-        b.iter(|| Rotation3::fused_rx_rz(black_box(angle_a), black_box(angle_b)))
+        b.iter(|| Rotation3::fused_rx_rz(black_box(angle_a), black_box(angle_b)).unwrap())
     });
 
     group.bench_function("fused_rz_rx", |b| {
-        b.iter(|| Rotation3::fused_rz_rx(black_box(angle_a), black_box(angle_b)))
+        b.iter(|| Rotation3::fused_rz_rx(black_box(angle_a), black_box(angle_b)).unwrap())
     });
 
     group.bench_function("fused_rx_rz_rx (nutation)", |b| {
@@ -148,12 +149,14 @@ fn bench_rotation_ops(c: &mut Criterion) {
                 black_box(angle_c),
                 black_box(-angle_a),
             )
+            .unwrap()
         })
     });
 
     group.bench_function("fused_rz_ry_rz (Meeus prec)", |b| {
         b.iter(|| {
             Rotation3::fused_rz_ry_rz(black_box(angle_a), black_box(-angle_b), black_box(angle_c))
+                .unwrap()
         })
     });
 
@@ -165,6 +168,7 @@ fn bench_rotation_ops(c: &mut Criterion) {
                 black_box(-angle_c),
                 black_box(-angle_d),
             )
+            .unwrap()
         })
     });
 
@@ -176,7 +180,8 @@ fn bench_rotation_ops(c: &mut Criterion) {
                 black_box(angle_b),
                 black_box(-angle_c),
                 black_box(-angle_d),
-            );
+            )
+            .unwrap();
             rot.apply_array(black_box(v))
         })
     });
@@ -190,7 +195,8 @@ fn bench_rotation_ops(c: &mut Criterion) {
                 black_box(angle_b + angle_c), // psib + dpsi
                 black_box(-angle_c),          // -phib
                 black_box(-angle_d),          // -gamb
-            );
+            )
+            .unwrap();
             rot.apply_array(black_box(v))
         })
     });
