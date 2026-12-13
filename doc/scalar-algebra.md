@@ -1,7 +1,7 @@
 # Scalar representations in affine algebra
 
 The dimension-generic `algebra::Point` and `algebra::Vector` primitives and
-their 1D, 2D and 3D aliases accept a trailing qtty scalar type. Existing aliases
+their 1D, 2D and 3D aliases accept a trailing qtty scalar type. Aliases
 such as `Point2::<Space, Meter>` default to `f64`. To store a different
 representation, use e.g. `Point2::<Space, Meter, f32>::from_values([1.0, 2.0])`.
 
@@ -13,10 +13,7 @@ computes unit ratios in `f64` and applies the ratio in the selected precision.
 
 The arithmetic operators require qtty's `Real` capability. Exact scalars can
 store and retrieve components, including unsigned values and integers beyond
-the precision of `f64`. They need a qtty capability for checked arithmetic
-before AFFN can expose generic recoverable affine operations for them.
-qtty 0.8.6 seals `Scalar`, which also prevents downstream scalar implementations.
+the precision of `f64`. The `Scalar` trait is sealed by qtty.
 
-This change covers the shared affine primitives. Cartesian and planar facade
-types, other dimensional products, directions and rotations still need scalar
-propagation. Split quantities retain their existing two-part arithmetic.
+The scalar parameter applies to the shared affine primitives. Cartesian and
+planar coordinates, directions, rotations, and split quantities use `f64`.
