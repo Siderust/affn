@@ -4,7 +4,7 @@ use super::Position;
 use crate::cartesian::xyz::XYZ;
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
-use crate::serde_utils::{collect_field, is_zero_sized, skip_unknown, take_required};
+use crate::serde_utils::{collect_field, has_center_params, skip_unknown, take_required};
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::length::LengthUnit;
@@ -20,10 +20,10 @@ where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
-    C::Params: Serialize,
+    C::Params: Serialize + 'static,
 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let has_params = !is_zero_sized(self.center_params());
+        let has_params = has_center_params(self.center_params());
         let field_count = if has_params { 2 } else { 1 };
 
         let mut state = serializer.serialize_struct("Position", field_count)?;
@@ -40,7 +40,7 @@ where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
-    C::Params: Deserialize<'de> + Default,
+    C::Params: Deserialize<'de> + 'static,
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct PositionVisitor<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit>(
@@ -52,7 +52,7 @@ where
             C: ReferenceCenter,
             F: ReferenceFrame,
             U: LengthUnit,
-            C::Params: Deserialize<'de> + Default,
+            C::Params: Deserialize<'de> + 'static,
         {
             type Value = Position<C, F, U>;
 
@@ -75,7 +75,8 @@ where
                 }
 
                 let xyz = take_required(xyz, "xyz")?;
-                let center_params = center_params.unwrap_or_default();
+                let center_params =
+                    crate::serde_utils::read_center_params::<_, V::Error>(center_params)?;
                 Ok(Position::from_xyz_with_params(center_params, xyz))
             }
         }

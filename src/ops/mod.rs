@@ -30,8 +30,8 @@
 //! | `Vector<F, U>` | `Vector<F, U>` | Rotate a free vector (rotation only) |
 //! | `Direction<F>` | `Direction<F>` | Rotate a unit direction (rotation only) |
 //!
-//! Frame and center tags are preserved; the caller is responsible for
-//! reinterpreting them after a transform (see [`Position::reinterpret_frame`]).
+//! These operators preserve frame and center tags. Use a typed
+//! [reference transform](crate::transform) to change the reference context.
 //!
 //! **Note**: translations apply to affine points (positions), not to free vectors
 //! like directions.
@@ -56,6 +56,22 @@ use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
 use qtty::{Quantity, Unit};
+
+/// Converts a finite offset and rejects overflow or underflow to zero.
+fn convert_offset<U: Unit, V: Unit<Dim = U::Dim>, const N: usize>(
+    source: [f64; N],
+) -> Result<[f64; N], crate::NumericalError> {
+    let values =
+        crate::components::to_unit(source.map(Quantity::<U>::new)).map(Quantity::<V>::value);
+    if source
+        .iter()
+        .zip(values)
+        .any(|(&from, to)| from != 0.0 && to == 0.0)
+    {
+        return Err(crate::NumericalError::OutOfRange);
+    }
+    Ok(values)
+}
 
 // =============================================================================
 // Quantity-array and XYZ impls (all three operator types)
@@ -92,98 +108,65 @@ macro_rules! impl_quantity_mul {
 
 impl_quantity_mul!(Rotation3, apply_array, apply_xyz);
 
-// Translation3<U> and Isometry3<U> are unit-typed, so they can only multiply
-// quantities in the same unit U they were constructed with.
-impl<U: Unit> core::ops::Mul<[Quantity<U>; 3]> for Translation3<U> {
-    type Output = [Quantity<U>; 3];
+// These operators apply to finite points and may overflow.
+macro_rules! impl_checked_quantity_mul {
+    ($operator:ident, $apply:ident) => {
+        impl<U: Unit> core::ops::Mul<[Quantity<U>; 3]> for $operator<U> {
+            type Output = Result<[Quantity<U>; 3], crate::NumericalError>;
 
-    #[inline]
-    fn mul(self, rhs: [Quantity<U>; 3]) -> [Quantity<U>; 3] {
-        let [x, y, z] = self.apply_array([rhs[0].value(), rhs[1].value(), rhs[2].value()]);
-        [Quantity::new(x), Quantity::new(y), Quantity::new(z)]
-    }
+            #[inline]
+            fn mul(self, rhs: [Quantity<U>; 3]) -> Self::Output {
+                self.$apply(rhs.map(Quantity::value))
+                    .map(|values| values.map(Quantity::new))
+            }
+        }
+
+        forward_ref_binop! { impl[U: Unit] Mul, mul for $operator<U>, [Quantity<U>; 3] }
+
+        impl<U: Unit> core::ops::Mul<XYZ<Quantity<U>>> for $operator<U> {
+            type Output = Result<XYZ<Quantity<U>>, crate::NumericalError>;
+
+            #[inline]
+            fn mul(self, rhs: XYZ<Quantity<U>>) -> Self::Output {
+                self.apply_xyz(rhs.to_raw()).map(XYZ::from_raw)
+            }
+        }
+
+        forward_ref_binop! { impl[U: Unit] Mul, mul for $operator<U>, XYZ<Quantity<U>> }
+    };
 }
 
-forward_ref_binop! { impl[U: Unit] Mul, mul for Translation3<U>, [Quantity<U>; 3] }
-
-impl<U: Unit> core::ops::Mul<XYZ<Quantity<U>>> for Translation3<U> {
-    type Output = XYZ<Quantity<U>>;
-
-    #[inline]
-    fn mul(self, rhs: XYZ<Quantity<U>>) -> XYZ<Quantity<U>> {
-        XYZ::from_raw(self.apply_xyz(rhs.to_raw()))
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Mul, mul for Translation3<U>, XYZ<Quantity<U>> }
-
-impl<U: Unit> core::ops::Mul<[Quantity<U>; 3]> for Isometry3<U> {
-    type Output = [Quantity<U>; 3];
-
-    #[inline]
-    fn mul(self, rhs: [Quantity<U>; 3]) -> [Quantity<U>; 3] {
-        let [x, y, z] = self.apply_point([rhs[0].value(), rhs[1].value(), rhs[2].value()]);
-        [Quantity::new(x), Quantity::new(y), Quantity::new(z)]
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry3<U>, [Quantity<U>; 3] }
-
-impl<U: Unit> core::ops::Mul<XYZ<Quantity<U>>> for Isometry3<U> {
-    type Output = XYZ<Quantity<U>>;
-
-    #[inline]
-    fn mul(self, rhs: XYZ<Quantity<U>>) -> XYZ<Quantity<U>> {
-        XYZ::from_raw(self.apply_xyz(rhs.to_raw()))
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry3<U>, XYZ<Quantity<U>> }
+impl_checked_quantity_mul!(Translation3, apply_array);
+impl_checked_quantity_mul!(Isometry3, apply_point);
 
 // =============================================================================
 // Coordinate-type impls: Position, Vector, Direction
 // =============================================================================
 
-/// Generates `Mul<Position<C,F,U>>` for an operator that transforms affine points.
-///
-/// The center, frame, and unit tags are preserved. The caller is responsible for
-/// reinterpreting the frame tag after the transform.
-macro_rules! impl_position_mul {
-    ($OpType:ty, $apply_fn:ident) => {
-        impl<C, F, U> core::ops::Mul<Position<C, F, U>> for $OpType
-        where
-            C: ReferenceCenter,
-            F: ReferenceFrame,
-            U: LengthUnit,
-            C::Params: Clone,
-        {
-            type Output = Position<C, F, U>;
+/// Rotates a point about its reference center within its existing frame.
+impl<C, F, U> core::ops::Mul<Position<C, F, U>> for Rotation3
+where
+    C: ReferenceCenter,
+    F: ReferenceFrame,
+    U: LengthUnit,
+{
+    type Output = Position<C, F, U>;
 
-            #[inline]
-            fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-                let [x, y, z] = self.$apply_fn([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-                Position::new_with_params(
-                    rhs.center_params().clone(),
-                    Quantity::<U>::new(x),
-                    Quantity::<U>::new(y),
-                    Quantity::<U>::new(z),
-                )
-            }
-        }
-
-        forward_ref_binop! {
-            impl[C, F, U] Mul, mul for $OpType, Position<C, F, U>
-            where (
-                C: ReferenceCenter,
-                F: ReferenceFrame,
-                U: LengthUnit,
-                C::Params: Copy,
-            )
-        }
-    };
+    #[inline]
+    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+        Position::from_array(rhs.center_params().clone(), self * *rhs.as_array())
+    }
 }
 
-impl_position_mul!(Rotation3, apply_array);
+forward_ref_binop! {
+    impl[C, F, U] Mul, mul for Rotation3, Position<C, F, U>
+    where (
+        C: ReferenceCenter,
+        F: ReferenceFrame,
+        U: LengthUnit,
+        C::Params: Copy,
+    )
+}
 
 // Translation3<U> and Isometry3<U> enforce that the translation unit matches
 // the position unit at compile time.
@@ -194,17 +177,14 @@ where
     U: LengthUnit,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Result<Position<C, F, U>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-        let [x, y, z] = self.apply_array([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-        Position::new_with_params(
+    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+        Ok(Position::from_array(
             rhs.center_params().clone(),
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+            (self * *rhs.as_array())?,
+        ))
     }
 }
 
@@ -225,17 +205,14 @@ where
     U: LengthUnit,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Result<Position<C, F, U>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-        let [x, y, z] = self.apply_point([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-        Position::new_with_params(
+    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+        Ok(Position::from_array(
             rhs.center_params().clone(),
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+            (self * *rhs.as_array())?,
+        ))
     }
 }
 
@@ -262,12 +239,7 @@ where
 
     #[inline]
     fn mul(self, rhs: Vector<F, U>) -> Vector<F, U> {
-        let [x, y, z] = self.apply_array([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-        Vector::new(
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+        Vector::from_array(self * *rhs.as_array())
     }
 }
 
@@ -289,9 +261,10 @@ impl<F: ReferenceFrame> core::ops::Mul<Direction<F>> for Rotation3 {
 
     #[inline]
     fn mul(self, rhs: Direction<F>) -> Direction<F> {
-        let [x, y, z] = self.apply_array([rhs.x(), rhs.y(), rhs.z()]);
-        // Rotation preserves norm → result is still unit-length.
-        Direction::new_unchecked(x, y, z)
+        let rotated = self.apply_xyz(crate::cartesian::XYZ::from_array(rhs.as_array()));
+        // A proper rotation maps a unit direction to a finite, nonzero vector
+        // close to unit length. Remove the residual from matrix rounding.
+        Direction::from_xyz_unchecked(rotated.normalize_unchecked())
     }
 }
 

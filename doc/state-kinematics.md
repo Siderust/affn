@@ -1,19 +1,15 @@
-# State and kinematics ownership (#36)
+# Free vectors and coordinate derivatives
 
-Decision: keep the existing orthogonal primitives; do not add a Cartesian-state
-wrapper or a time-dependent transformation type in this release.
+An affine position carries its reference center and frame. A velocity vector
+carries its frame and physical unit. Callers supply the reference motion and
+time coordinate when transforming derivatives.
 
-`keplerian::state::CartesianState` already stores affn Position and Velocity,
-with public fields and kilometre defaults. `principia::DynamicsState` adds a
-continuous-scale epoch and public fields. Siderust `TemeState` has private fields,
-astronomical coordinate wrappers and a UTC epoch. Their shared part is storage,
-not duplicated geometry algorithms. Moving it would require compatibility wrappers
-or change public fields, constructors, center-parameter bounds or Serde schemas.
-The existing Position retains C::Params; Velocity carries a frame and quantity
-unit. A new aggregate would remove none of that maintained logic. Keep epochs
-and propagation out of affn. Reconsider only with a real common operation/caller.
+`Rotation3` rotates free vectors within a basis. `BasisChange` maps their
+components between typed bases. Its matrix columns are the source basis axes
+expressed in the destination basis. Both bases have the same handedness.
+A rigid reference map applies the basis change and then adds an offset
+expressed in the destination basis. The offset affects affine points only.
 
-`Rotation3` rotates free vectors; it does not convert coordinate derivatives.
 The formulas below use the convention that `R(t)` maps components expressed
 in source frame A to components expressed in destination frame B. A dot is a
 derivative with respect to the same physical time coordinate in both frames,
@@ -44,11 +40,7 @@ The derivative under inverse and composition obeys
     Q = R^-1, Qdot = -Q Rdot Q
     T = S R, Tdot = Sdot R + S Rdot
 
-`BlockDiagRotation6` continues to mean diag(R,R). Covariances of rotating-frame
-coordinate states instead require J P J^T with J=[R,0;Rdot,R]. A fixed evaluation
-epoch does not make Rdot vanish. No production caller currently supplies a full
-rotation derivative for this transformation; adding an unused public kinematics
-framework would increase independently maintained API surface. Independent analytic
-and finite-difference tests document the limitation without promising an astronomy
-state conversion. Position/Velocity, existing frame typing, optional Serde and
-core-only support remain unchanged. Production algorithm count is unchanged.
+`BlockDiagRotation6` represents `diag(R, R)`. For the covariance `P` of a
+rotating-frame coordinate state, use `J P Jᵀ` with
+`J = [[R, 0], [Rdot, R]]`. Evaluating the map at a fixed epoch does not make
+`Rdot` vanish. `FrameMatrix6` can represent the full Jacobian.

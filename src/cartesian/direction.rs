@@ -86,18 +86,8 @@ use qtty::Transcendental;
 /// This type is `#[repr(transparent)]` over `XYZ<f64>`, ensuring no runtime
 /// overhead compared to raw `Vector3<f64>`.
 ///
-/// # Renormalization Policy
-///
-/// The `Mul<Direction>` implementation for [`crate::Rotation3`] uses
-/// [`Direction::new_unchecked`] internally and does **not** auto-renormalize
-/// the result. A single rotation preserves the unit-norm invariant to within
-/// machine epsilon, but long composition chains
-/// (`r_n * ... * r_2 * r_1 * dir`) accumulate floating-point error and the
-/// magnitude will drift away from `1.0`. For pipelines that apply many
-/// rotations in sequence (e.g. integrators, repeated frame transforms),
-/// call [`renormalize`](Self::renormalize) or
-/// [`renormalized`](Self::renormalized) periodically to restore the
-/// invariant.
+/// Applying a rotation normalizes the resulting components to remove residual
+/// norm error from the rotation matrix.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
 pub struct Direction<F: ReferenceFrame> {
@@ -180,7 +170,7 @@ impl<F: ReferenceFrame> Direction<F> {
     /// # Safety
     /// The caller must ensure the components form a unit vector.
     #[inline]
-    pub fn new_unchecked(x: f64, y: f64, z: f64) -> Self {
+    pub(crate) fn new_unchecked(x: f64, y: f64, z: f64) -> Self {
         Self::from_xyz_unchecked(XYZ::new(x, y, z))
     }
 }
@@ -240,10 +230,10 @@ impl<F: ReferenceFrame> Direction<F> {
     /// This is a **zero-cost** operation: the unit-vector components are
     /// preserved unchanged; only the compile-time frame tag is replaced.
     ///
-    /// Use after applying a mathematical rotation whose result still carries
-    /// the original frame tag.
+    /// The caller must establish that the components already use basis `F2`.
+    /// This operation changes metadata only.
     #[inline]
-    pub fn reinterpret_frame<F2: ReferenceFrame>(self) -> Direction<F2> {
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Direction<F2> {
         Direction::new_unchecked(self.x(), self.y(), self.z())
     }
 }
@@ -280,39 +270,40 @@ impl<F: ReferenceFrame> Direction<F> {
         )
     }
 
-    /// Creates a position at the given distance from the origin in this direction.
-    ///
-    /// For centers with `Params = ()`, this is a convenience method.
+    /// Constructs a point at a finite, nonnegative radius along this direction.
+    /// Zero radius returns the center.
     #[inline]
-    pub fn position<C, U>(&self, magnitude: Quantity<U>) -> super::Position<C, F, U>
+    pub fn position<C, U>(
+        &self,
+        radius: Quantity<U>,
+    ) -> Result<super::Position<C, F, U>, crate::NumericalError>
     where
         C: ReferenceCenter<Params = ()>,
         U: LengthUnit,
     {
-        super::Position::new(
-            magnitude * self.x(),
-            magnitude * self.y(),
-            magnitude * self.z(),
-        )
+        self.position_with_params((), radius)
     }
 
-    /// Creates a position with explicit center parameters.
+    /// Constructs a radial point with explicit center parameters.
     #[inline]
     pub fn position_with_params<C, U>(
         &self,
         center_params: C::Params,
-        magnitude: Quantity<U>,
-    ) -> super::Position<C, F, U>
+        radius: Quantity<U>,
+    ) -> Result<super::Position<C, F, U>, crate::NumericalError>
     where
         C: ReferenceCenter,
         U: LengthUnit,
     {
-        super::Position::new_with_params(
-            center_params,
-            magnitude * self.x(),
-            magnitude * self.y(),
-            magnitude * self.z(),
-        )
+        crate::numerical::validate_radius(radius.value())?;
+        let coordinates = *self.scale(radius).as_array();
+        if coordinates
+            .iter()
+            .any(|coordinate| !coordinate.value().is_finite())
+        {
+            return Err(crate::NumericalError::OutOfRange);
+        }
+        Ok(super::Position::from_array(center_params, coordinates))
     }
 }
 
@@ -399,7 +390,8 @@ impl<F: ReferenceFrame> Direction<F> {
     /// - polar in `[-90°, +90°]`
     /// - azimuth in `[0°, 360°)`
     pub fn to_spherical(&self) -> crate::spherical::Direction<F> {
-        let (polar, azimuth) = crate::spherical::xyz_to_polar_azimuth(self.x(), self.y(), self.z());
+        let (_, polar, azimuth) =
+            crate::spherical::xyz_to_spherical_angles(self.x(), self.y(), self.z());
         crate::spherical::Direction::<F>::new_unchecked(polar, azimuth)
     }
 }
@@ -534,19 +526,21 @@ mod tests {
         assert!(unchecked.y().abs() < 1e-12);
 
         let spherical = unchecked.to_spherical();
-        assert!((spherical.polar.value()).abs() < 1e-12);
-        assert!((spherical.azimuth.value()).abs() < 1e-12);
+        assert!((spherical.polar_angle().value()).abs() < 1e-12);
+        assert!((spherical.azimuth_angle().value()).abs() < 1e-12);
     }
 
     #[test]
     fn test_direction_position_helpers() {
         let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
-        let pos = dir.position::<TestCenter, Meter>(2.0 * M);
+        let pos = dir.position::<TestCenter, Meter>(2.0 * M).unwrap();
         assert!((pos.x().value() - 2.0).abs() < 1e-12);
         assert!(pos.y().value().abs() < 1e-12);
 
         let params = TestParams { tag: 7 };
-        let pos_params = dir.position_with_params::<ParamCenter, Meter>(params.clone(), 3.0 * M);
+        let pos_params = dir
+            .position_with_params::<ParamCenter, Meter>(params.clone(), 3.0 * M)
+            .unwrap();
         assert_eq!(pos_params.center_params(), &params);
         assert!((pos_params.x().value() - 3.0).abs() < 1e-12);
     }

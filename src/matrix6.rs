@@ -9,9 +9,9 @@
 //!   array, tagged with the reference frame `F`. Supports constructors, block
 //!   accessors, matrix multiplication, transpose, and frame relabelling.
 //!
-//! - [`BlockDiagRotation6<F>`] — a helper for the instantaneous block-diagonal
+//! - [`BlockDiagRotation6<F, G>`] — a helper for the instantaneous block-diagonal
 //!   rotation `T = blockdiag(R, R)`. All block operations are performed as
-//!   independent 3×3 similarity transforms, avoiding explicit 6×6 assembly.
+//!   independent 3×3 congruence transforms, avoiding explicit 6×6 assembly.
 //!
 //! [`FrameMatrix6`] is general: its four 3×3 blocks may represent a full
 //! kinematic Jacobian, including the lower-left `Rdot` block. The
@@ -68,10 +68,10 @@
 //!
 //! // Block-diagonal rotation with identity → should be a no-op.
 //! let r = Rotation3::IDENTITY;
-//! let rot6 = BlockDiagRotation6::<F>::from_rotation(r);
+//! let rot6 = BlockDiagRotation6::<F, G>::from_rotation(r);
 //! let cov = SymmetricFrameMatrix3::<F>::from_diagonal([1.0, 4.0, 9.0]);
 //! let zero_rv = FrameMatrix3::<F>::zero();
-//! let (rr, rv, vv) = rot6.apply_to_symmetric_blocks::<G>(&cov, &zero_rv, &cov);
+//! let (rr, rv, vv) = rot6.apply_to_symmetric_blocks(&cov, &zero_rv, &cov);
 //! assert!((rr.as_array()[0][0] - 1.0).abs() < 1e-15);
 //! assert!((vv.as_array()[1][1] - 4.0).abs() < 1e-15);
 //! let _ = rv; // cross-block is all zeros
@@ -245,7 +245,7 @@ impl<F> FrameMatrix6<F> {
     /// Use only when the data is already expressed in `G` by some other means;
     /// the type system cannot verify this.
     #[inline]
-    pub fn relabel<G>(self) -> FrameMatrix6<G> {
+    pub fn relabel_frame_unchecked<G>(self) -> FrameMatrix6<G> {
         FrameMatrix6 {
             data: self.data,
             _frame: PhantomData,
@@ -305,7 +305,7 @@ impl<F> Mul<&FrameMatrix6<F>> for &FrameMatrix6<F> {
 /// ## Efficient block-wise computation
 ///
 /// Instead of assembling and multiplying the full 6×6 matrix, all transforms
-/// are performed as three independent 3×3 similarity operations:
+/// are performed as three independent 3×3 congruence operations:
 ///
 /// ```text
 /// T · M · Tᵀ = [ R·Mrr·Rᵀ   R·Mrv·Rᵀ ]
@@ -315,32 +315,27 @@ impl<F> Mul<&FrameMatrix6<F>> for &FrameMatrix6<F> {
 /// For symmetric `M` (covariance) `Mvr = Mrvᵀ` and the result is again
 /// symmetric, which is exploited in [`BlockDiagRotation6::apply_to_symmetric_blocks`].
 #[derive(Debug, Clone, Copy)]
-pub struct BlockDiagRotation6<F> {
-    /// The 3×3 rotation matrix R stored as a [`FrameMatrix3<F>`].
-    ///
-    /// Semantically, rows of `r` are the basis vectors of the *target* frame
-    /// expressed in frame `F`, i.e. `R` transforms vectors from `F` to the
-    /// target frame `G`.
-    r: FrameMatrix3<F>,
+pub struct BlockDiagRotation6<F: crate::frames::ReferenceFrame, G: crate::frames::ReferenceFrame> {
+    basis: crate::transform::BasisChange<F, G>,
 }
 
-impl<F> BlockDiagRotation6<F> {
-    /// Construct from a [`Rotation3`].
-    ///
-    /// The rotation `r` should encode the transform `R : F → G` for whatever
-    /// target frame `G` the methods are called with.
-    #[inline]
-    pub fn from_rotation(r: Rotation3) -> Self {
-        Self {
-            r: FrameMatrix3::from_array(*r.as_matrix()),
-        }
+impl<F: crate::frames::ReferenceFrame, G: crate::frames::ReferenceFrame> BlockDiagRotation6<F, G> {
+    /// Lifts a typed basis change to the same map on two independent vectors.
+    pub const fn from_basis_change(basis: crate::transform::BasisChange<F, G>) -> Self {
+        Self { basis }
     }
 
-    /// Construct from a [`FrameMatrix3<F>`] (e.g., a precomputed rotation
-    /// matrix from the local-orbital-frame construction).
+    /// Binds a proper rotation to two frames and lifts it to both blocks.
+    /// The rotation must map column coordinates from `F` to `G`.
     #[inline]
-    pub fn from_matrix(r: FrameMatrix3<F>) -> Self {
-        Self { r }
+    pub const fn from_rotation(r: Rotation3) -> Self {
+        Self::from_basis_change(crate::transform::BasisChange::new(r))
+    }
+
+    /// Validates a matrix as a proper rotation from `F` to `G`.
+    #[inline]
+    pub fn try_from_matrix(r: FrameMatrix3<F>) -> Result<Self, crate::NumericalError> {
+        Rotation3::try_from_matrix(*r.as_array()).map(Self::from_rotation)
     }
 
     /// Apply `T · M · Tᵀ` (with `T = blockdiag(R, R)`) to a general 6×6
@@ -354,11 +349,11 @@ impl<F> BlockDiagRotation6<F> {
     /// ```
     ///
     /// No assumption is made about the symmetry of `m6`.
-    pub fn apply_to_state_matrix<G>(&self, m6: &FrameMatrix6<F>) -> FrameMatrix6<G> {
-        let tl: FrameMatrix3<G> = self.r.similarity_general(&m6.top_left());
-        let tr: FrameMatrix3<G> = self.r.similarity_general(&m6.top_right());
-        let bl: FrameMatrix3<G> = self.r.similarity_general(&m6.bottom_left());
-        let br: FrameMatrix3<G> = self.r.similarity_general(&m6.bottom_right());
+    pub fn apply_to_state_matrix(&self, m6: &FrameMatrix6<F>) -> FrameMatrix6<G> {
+        let tl: FrameMatrix3<G> = self.basis.apply_matrix(&m6.top_left());
+        let tr: FrameMatrix3<G> = self.basis.apply_matrix(&m6.top_right());
+        let bl: FrameMatrix3<G> = self.basis.apply_matrix(&m6.bottom_left());
+        let br: FrameMatrix3<G> = self.basis.apply_matrix(&m6.bottom_right());
         FrameMatrix6::from_blocks(tl, tr, bl, br)
     }
 
@@ -384,7 +379,7 @@ impl<F> BlockDiagRotation6<F> {
     /// # Returns
     ///
     /// `(rr', rv', vv')` in frame `G`.
-    pub fn apply_to_symmetric_blocks<G>(
+    pub fn apply_to_symmetric_blocks(
         &self,
         rr: &SymmetricFrameMatrix3<F>,
         rv: &FrameMatrix3<F>,
@@ -394,9 +389,9 @@ impl<F> BlockDiagRotation6<F> {
         FrameMatrix3<G>,
         SymmetricFrameMatrix3<G>,
     ) {
-        let rr_out: SymmetricFrameMatrix3<G> = self.r.similarity(rr);
-        let rv_out: FrameMatrix3<G> = self.r.similarity_general(rv);
-        let vv_out: SymmetricFrameMatrix3<G> = self.r.similarity(vv);
+        let rr_out: SymmetricFrameMatrix3<G> = self.basis.apply_covariance(rr);
+        let rv_out: FrameMatrix3<G> = self.basis.apply_matrix(rv);
+        let vv_out: SymmetricFrameMatrix3<G> = self.basis.apply_covariance(vv);
         (rr_out, rv_out, vv_out)
     }
 }
@@ -522,7 +517,7 @@ mod tests {
     #[test]
     fn frame_matrix6_relabel() {
         let eye: FrameMatrix6<F1> = FrameMatrix6::identity();
-        let eye2: FrameMatrix6<F2> = eye.relabel();
+        let eye2: FrameMatrix6<F2> = eye.relabel_frame_unchecked();
         assert_eq!(eye2.as_array(), eye.as_array());
     }
 
@@ -531,12 +526,21 @@ mod tests {
     // -------------------------------------------------------------------------
 
     #[test]
+    fn block_rotation_rejects_an_improper_matrix() {
+        let reflection = FrameMatrix3::<F1>::from_diagonal([1.0, 1.0, -1.0]);
+        assert!(matches!(
+            BlockDiagRotation6::<F1, F2>::try_from_matrix(reflection),
+            Err(crate::NumericalError::InvalidRotation)
+        ));
+    }
+
+    #[test]
     fn block_diag_rotation6_identity_is_noop() {
-        let rot6 = BlockDiagRotation6::<F1>::from_rotation(Rotation3::IDENTITY);
+        let rot6 = BlockDiagRotation6::<F1, F2>::from_rotation(Rotation3::IDENTITY);
         let rr = SymmetricFrameMatrix3::<F1>::from_diagonal([1.0, 4.0, 9.0]);
         let rv = FrameMatrix3::<F1>::zero();
         let vv = SymmetricFrameMatrix3::<F1>::from_diagonal([0.01, 0.04, 0.09]);
-        let (rr2, rv2, vv2) = rot6.apply_to_symmetric_blocks::<F2>(&rr, &rv, &vv);
+        let (rr2, rv2, vv2) = rot6.apply_to_symmetric_blocks(&rr, &rv, &vv);
         for (i, rr2_row) in rr2.as_array().iter().enumerate() {
             assert!((rr2_row[i] - rr.as_array()[i][i]).abs() < 1e-15);
             assert!((vv2.as_array()[i][i] - vv.as_array()[i][i]).abs() < 1e-15);
@@ -566,11 +570,11 @@ mod tests {
             [0.0, 0.0, 0.015],
         ]);
 
-        let rot_fwd = BlockDiagRotation6::<F1>::from_rotation(r_fwd);
-        let rot_bwd = BlockDiagRotation6::<F2>::from_rotation(r_bwd);
+        let rot_fwd = BlockDiagRotation6::<F1, F2>::from_rotation(r_fwd);
+        let rot_bwd = BlockDiagRotation6::<F2, F1>::from_rotation(r_bwd);
 
-        let (rr2, rv2, vv2) = rot_fwd.apply_to_symmetric_blocks::<F2>(&rr, &rv, &vv);
-        let (rr3, rv3, vv3) = rot_bwd.apply_to_symmetric_blocks::<F1>(&rr2, &rv2, &vv2);
+        let (rr2, rv2, vv2) = rot_fwd.apply_to_symmetric_blocks(&rr, &rv, &vv);
+        let (rr3, rv3, vv3) = rot_bwd.apply_to_symmetric_blocks(&rr2, &rv2, &vv2);
 
         for (i, rr_row) in rr3.as_array().iter().enumerate() {
             for (j, &rr_val) in rr_row.iter().enumerate() {
@@ -607,7 +611,7 @@ mod tests {
     fn block_diag_rotation6_apply_to_state_matrix_identity() {
         // T * I6 * T^T = I6 for any rotation T.
         let r = Rotation3::rz(Radians::new(1.23)).unwrap();
-        let rot6 = BlockDiagRotation6::<F1>::from_rotation(r);
+        let rot6 = BlockDiagRotation6::<F1, F2>::from_rotation(r);
         let eye6 = FrameMatrix6::<F1>::identity();
         let result: FrameMatrix6<F2> = rot6.apply_to_state_matrix(&eye6);
         // The similarity of the identity block is still the identity block

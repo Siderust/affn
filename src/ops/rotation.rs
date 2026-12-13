@@ -19,7 +19,10 @@ use qtty::Transcendental;
 ///
 /// - Right-handed coordinate system assumed.
 /// - Matrix applied as `y = R * x` (column vector convention).
-/// - Transpose of a rotation matrix is its inverse.
+/// - The stored matrix has positive orientation, with orthogonality and
+///   determinant residuals below `1e-12`. Its transpose is the inverse to
+///   that numerical accuracy. Composition restores orthogonality when the
+///   product exceeds the roundoff threshold.
 ///
 /// # Example
 ///
@@ -51,27 +54,13 @@ impl Rotation3 {
         m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     };
 
-    /// Creates a rotation matrix from raw row-major data without validation.
-    ///
-    /// # Arguments
-    /// - `m`: A 3x3 array in row-major order where `m[row][col]`.
-    ///
-    /// # Safety (logical)
-    /// `m` must be an orthogonal matrix with det = +1 (a proper rotation).
-    /// No validation is performed. Passing an invalid matrix produces a mathematically
-    /// incoherent `Rotation3` whose composition and inversion will silently propagate
-    /// garbage values, and `Rotation3 * Direction<F>` will manufacture a `Direction`
-    /// whose norm is not 1.
-    #[inline]
-    #[must_use]
-    pub const fn from_matrix_unchecked(m: [[f64; 3]; 3]) -> Self {
-        Self { m }
-    }
-
     /// Creates a rotation matrix from raw row-major data, validating orthogonality.
     ///
     /// Returns an error if `m` is not a proper rotation matrix (i.e., `Mᵀ·M` is not
     /// close to the identity within tolerance `1e-7`, or `det(M)` is not close to +1).
+    ///
+    /// Accepted matrices with residuals above roundoff are orthonormalized
+    /// by preserving the first axis and the plane of the first two axes.
     ///
     /// # Arguments
     /// - `m`: A 3x3 array in row-major order where `m[row][col]`.
@@ -83,26 +72,51 @@ impl Rotation3 {
             return Err(crate::NumericalError::NonFiniteInput);
         }
 
-        // Check Mᵀ·M ≈ I
-        for i in 0..3 {
-            for j in 0..3 {
-                let dot: f64 = m[0][i] * m[0][j] + m[1][i] * m[1][j] + m[2][i] * m[2][j];
-                let expected = if i == j { 1.0 } else { 0.0 };
-                if !dot.is_finite() || (dot - expected).abs() > TOL {
-                    return Err(crate::NumericalError::InvalidRotation);
-                }
-            }
-        }
-
-        // Check det(M) ≈ +1
-        let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-        if !det.is_finite() || (det - 1.0).abs() > TOL {
+        let columns = Self::columns(m);
+        let [x, y, z] = columns;
+        let determinant = x.cross(&y).dot(&z);
+        if !Self::orthogonal(columns, TOL) || (determinant - 1.0).abs() > TOL {
             return Err(crate::NumericalError::InvalidRotation);
         }
 
-        Ok(Self { m })
+        Ok(Self::restore_if_needed(m, columns))
+    }
+
+    #[inline]
+    fn columns(m: [[f64; 3]; 3]) -> [XYZ<f64>; 3] {
+        core::array::from_fn(|i| XYZ::new(m[0][i], m[1][i], m[2][i]))
+    }
+
+    #[inline]
+    fn orthogonal([x, y, z]: [XYZ<f64>; 3], tolerance: f64) -> bool {
+        (x.dot(&x) - 1.0).abs() <= tolerance
+            && (y.dot(&y) - 1.0).abs() <= tolerance
+            && (z.dot(&z) - 1.0).abs() <= tolerance
+            && x.dot(&y).abs() <= tolerance
+            && x.dot(&z).abs() <= tolerance
+            && y.dot(&z).abs() <= tolerance
+    }
+
+    #[inline]
+    fn restore_if_needed(m: [[f64; 3]; 3], columns: [XYZ<f64>; 3]) -> Self {
+        if Self::orthogonal(columns, 16.0 * f64::EPSILON) {
+            return Self { m };
+        }
+
+        // Both callers supply nearly orthonormal, positively oriented columns.
+        // Orthogonalize the first two, then construct the right-handed third.
+        // The intermediate norms are near one, so direct normalization is safe.
+        let [x, y, _] = columns;
+        let x = x.normalize_unchecked();
+        let y = y.sub(&x.scale(x.dot(&y))).normalize_unchecked();
+        let z = x.cross(&y);
+        Self {
+            m: [
+                [x.x(), y.x(), z.x()],
+                [x.y(), y.y(), z.y()],
+                [x.z(), y.z(), z.z()],
+            ],
+        }
     }
 
     /// Creates a rotation from an axis-angle representation.
@@ -324,42 +338,28 @@ impl Rotation3 {
         XYZ::new(x, y, z)
     }
 
-    /// Applies this rotation to a typed [`Vector`], changing its reference frame.
+    /// Actively rotates a free vector within its existing frame.
     ///
-    /// Rotates the vector's components and re-tags the result with frame `F2`.
-    /// The unit `U` is unchanged. This is a zero-overhead operation: the matrix
-    /// multiplication uses the same path as [`Self::apply_array`], with a frame tag
-    /// change at compile time.
+    /// The matrix acts on a column vector with the right-hand rotation convention.
+    /// Use a typed [frame transform](crate::transform::FrameTransform) to change
+    /// the basis of the coordinates.
     ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use affn::{Rotation3, cartesian::Displacement};
-    /// use affn::frames::ReferenceFrame;
-    /// use qtty::unit::Kilometer;
-    /// use core::f64::consts::FRAC_PI_2;
-    ///
-    /// #[derive(Debug, Copy, Clone)] struct FrameA;
-    /// #[derive(Debug, Copy, Clone)] struct FrameB;
-    /// impl ReferenceFrame for FrameA { fn frame_name() -> &'static str { "A" } }
-    /// impl ReferenceFrame for FrameB { fn frame_name() -> &'static str { "B" } }
-    ///
-    /// let rot = Rotation3::rz(qtty::angular::Radians::new(FRAC_PI_2)).unwrap();
-    /// let v = Displacement::<FrameA, Kilometer>::new(1.0, 0.0, 0.0);
-    /// let rotated: Displacement<FrameB, Kilometer> = rot.apply_vec(v);
-    /// assert!((rotated.x().value() - 0.0).abs() < 1e-10);
-    /// assert!((rotated.y().value() - 1.0).abs() < 1e-10);
+    /// ```compile_fail
+    /// use affn::{frames::ReferenceFrame, cartesian::Vector, Rotation3};
+    /// use qtty::units::Meter;
+    /// #[derive(Debug, Copy, Clone)]
+    /// struct Source;
+    /// impl ReferenceFrame for Source { fn frame_name() -> &'static str { "source" } }
+    /// #[derive(Debug, Copy, Clone)]
+    /// struct Destination;
+    /// impl ReferenceFrame for Destination { fn frame_name() -> &'static str { "destination" } }
+    /// let input = Vector::<Source, Meter>::new(1.0, 0.0, 0.0);
+    /// let _: Vector<Destination, Meter> = Rotation3::IDENTITY.apply_vec(input);
     /// ```
     #[inline]
     #[must_use]
-    pub fn apply_vec<F1, F2, U>(&self, v: Vector<F1, U>) -> Vector<F2, U>
-    where
-        F1: ReferenceFrame,
-        F2: ReferenceFrame,
-        U: Unit,
-    {
-        let [x, y, z] = self.apply_array([v.x().value(), v.y().value(), v.z().value()]);
-        Vector::new(x, y, z)
+    pub fn apply_vec<F: ReferenceFrame, U: Unit>(&self, v: Vector<F, U>) -> Vector<F, U> {
+        *self * v
     }
 
     /// Returns the underlying matrix as a row-major array.
@@ -594,7 +594,7 @@ impl core::ops::Mul for Rotation3 {
                 row[0] * rhs.m[0][j] + row[1] * rhs.m[1][j] + row[2] * rhs.m[2][j]
             })
         });
-        Self { m }
+        Self::restore_if_needed(m, Self::columns(m))
     }
 }
 
@@ -730,6 +730,25 @@ mod tests {
         let matrix = *identity.as_matrix();
         let from_matrix = Rotation3::try_from_matrix(matrix).unwrap();
         assert_eq!(from_matrix, Rotation3::IDENTITY);
+    }
+
+    #[test]
+    fn accepted_matrix_rounding_does_not_change_direction_norm() {
+        let rotation = Rotation3::try_from_matrix([
+            [1.0 + 2.0e-8, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ])
+        .unwrap();
+        #[derive(Debug, Copy, Clone)]
+        struct Frame;
+        impl crate::frames::ReferenceFrame for Frame {
+            fn frame_name() -> &'static str {
+                "test"
+            }
+        }
+        let direction = crate::cartesian::Direction::<Frame>::try_new(1.0, 0.0, 0.0).unwrap();
+        assert_eq!((rotation * direction).as_array(), [1.0, 0.0, 0.0]);
     }
 
     #[test]
@@ -998,12 +1017,12 @@ mod tests {
         }
 
         #[test]
-        fn test_rotation_mul_position_reinterpret_frame() {
+        fn test_rotation_mul_position_relabel_frame_unchecked() {
             let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
             let pos_a = Pos::new(1.0, 0.0, 0.0);
             // Rotate and reinterpret to FrameB
             let pos_b: crate::cartesian::Position<Origin, FrameB, Kilometer> =
-                (r * pos_a).reinterpret_frame::<FrameB>();
+                (r * pos_a).relabel_frame_unchecked::<FrameB>();
             assert!((pos_b.x().value()).abs() < EPSILON);
             assert!((pos_b.y().value() - 1.0).abs() < EPSILON);
         }
@@ -1019,11 +1038,11 @@ mod tests {
         }
 
         #[test]
-        fn test_rotation_mul_vector_reinterpret_frame() {
+        fn test_rotation_mul_vector_relabel_frame_unchecked() {
             let r = Rotation3::rx(Radians::new(FRAC_PI_2)).unwrap();
             let v = Vec3::new(0.0, 1.0, 0.0);
             let v_b: crate::cartesian::Vector<FrameB, Meter> =
-                (r * v).reinterpret_frame::<FrameB>();
+                (r * v).relabel_frame_unchecked::<FrameB>();
             assert!((v_b.x().value()).abs() < EPSILON);
             assert!((v_b.y().value()).abs() < EPSILON);
             assert!((v_b.z().value() - 1.0).abs() < EPSILON);
@@ -1051,11 +1070,11 @@ mod tests {
         }
 
         #[test]
-        fn test_rotation_mul_direction_reinterpret_frame() {
+        fn test_rotation_mul_direction_relabel_frame_unchecked() {
             let r = Rotation3::ry(Radians::new(FRAC_PI_2)).unwrap();
             let dir = Dir::new(0.0, 0.0, 1.0).unwrap();
             let dir_b: crate::cartesian::Direction<FrameB> =
-                (r * dir).reinterpret_frame::<FrameB>();
+                (r * dir).relabel_frame_unchecked::<FrameB>();
             assert!((dir_b.x() - 1.0).abs() < EPSILON);
             assert!((dir_b.y()).abs() < EPSILON);
             assert!((dir_b.z()).abs() < EPSILON);
@@ -1064,9 +1083,9 @@ mod tests {
         #[test]
         fn test_translation_mul_position() {
             use crate::ops::Translation3;
-            let t = Translation3::new(1.0, 2.0, 3.0);
+            let t = Translation3::new(1.0, 2.0, 3.0).unwrap();
             let pos = Pos::new(10.0, 20.0, 30.0);
-            let result: Pos = t * pos;
+            let result: Pos = (t * pos).unwrap();
             assert!((result.x().value() - 11.0).abs() < EPSILON);
             assert!((result.y().value() - 22.0).abs() < EPSILON);
             assert!((result.z().value() - 33.0).abs() < EPSILON);
@@ -1077,10 +1096,10 @@ mod tests {
             use crate::ops::{Isometry3, Translation3};
             let iso = Isometry3::new(
                 Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
-                Translation3::new(10.0, 0.0, 0.0),
+                Translation3::new(10.0, 0.0, 0.0).unwrap(),
             );
             let pos = Pos::new(1.0, 0.0, 0.0);
-            let result: Pos = iso * pos;
+            let result: Pos = (iso * pos).unwrap();
             // Rotate (1,0,0) → (0,1,0), then translate by (10,0,0): (10,1,0)
             assert!((result.x().value() - 10.0).abs() < EPSILON);
             assert!((result.y().value() - 1.0).abs() < EPSILON);

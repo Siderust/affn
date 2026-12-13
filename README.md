@@ -182,11 +182,12 @@ Thin wrapper types that have one real storage field plus marker `PhantomData` us
 - `Translation3`
 - `Isometry3`
 
-These operators preserve the existing frame tag. When you intentionally rotate from one frame into another, retag the result explicitly with `reinterpret_frame`:
+These operators preserve the existing frame tag. For a passive change of basis, bind the supplied coordinate map to its source and destination with `FrameTransform`.
 
 ```rust
 use affn::cartesian::Position;
 use affn::ops::Rotation3;
+use affn::transform::FrameTransform;
 use affn::prelude::*;
 use affn::qtty::units::Meter;
 use affn::qtty::{DEG, M};
@@ -201,15 +202,21 @@ struct FrameB;
 struct Center;
 
 let pos_a = Position::<Center, FrameA, Meter>::new(1.0 * M, 0.0 * M, 0.0 * M);
-let rot = Rotation3::rz(90.0 * DEG);
-let pos_b = (rot * pos_a).reinterpret_frame::<FrameB>();
+let rot = Rotation3::rz((90.0 * DEG).to()).unwrap();
+let map = FrameTransform::<Center, FrameA, FrameB>::new(rot);
+let pos_b = map.apply(pos_a).unwrap();
 
 assert!(pos_b.y().value() > 0.999);
 ```
 
-`Translation3<U>` and `Isometry3<U>` carry the translation unit in the type. `Translation3::new(...)` remains available for raw numeric code, while `Translation3::from_quantities([1.0 * KM, 0.0 * KM, 0.0 * KM])` infers `Translation3<Kilometer>` and only applies to coordinates in compatible units. Use `to_unit::<TargetUnit>()` when a translation needs explicit unit conversion.
+`Translation3<U>` and `Isometry3<U>` carry the offset unit in the type.
+`Translation3::new` and `Translation3::from_quantities` reject non-finite offsets.
+Composition, isometry inversion, point application, and offset unit conversion
+return a numerical error when their arithmetic exceeds the representable range.
 
-Use `Rotation3::try_from_matrix(...)` for untrusted matrices. `Rotation3::from_matrix(...)` and `Rotation3::from_matrix_unchecked(...)` are unchecked compatibility constructors; their input must be a finite proper rotation matrix.
+Use `Rotation3::try_from_matrix` for external coefficients. A
+`BasisChange<From, To>` binds the coordinate map used for free vectors,
+directions, and rotational matrix or covariance congruence.
 
 ## Defining Custom Systems (Derive Macros)
 
@@ -298,10 +305,10 @@ let geodetic = Position::<Geocentric, affn::frames::ECEF, Meter>::new(
     -17.89 * DEG,
     28.76 * DEG,
     2200.0 * M,
-);
-let cart = geodetic.to_cartesian::<Meter>();
-let roundtrip = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart);
-assert!((roundtrip.height.value() - geodetic.height.value()).abs() < 1e-6);
+).unwrap();
+let cart = geodetic.to_cartesian::<Meter>().unwrap();
+let roundtrip = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart).unwrap();
+assert!((roundtrip.ellipsoidal_height().value() - geodetic.ellipsoidal_height().value()).abs() < 1e-6);
 # }
 ```
 

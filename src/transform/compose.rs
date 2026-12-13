@@ -4,6 +4,7 @@
 //! then `next`, matching `result = next * previous`.
 
 use crate::ops::{Isometry3, Rotation3, Translation3};
+use crate::NumericalError;
 use qtty::Unit;
 
 /// Compose `Self` after `Prev`: apply `Prev` first, then `Self`.
@@ -11,7 +12,7 @@ pub trait ComposeAfter<Prev> {
     /// Operator type of the composed transform.
     type Output;
     /// Builds `Self ∘ Prev` (apply `Prev`, then `Self`).
-    fn after(self, prev: Prev) -> Self::Output;
+    fn after(self, prev: Prev) -> Result<Self::Output, NumericalError>;
 }
 
 // -----------------------------------------------------------------------------
@@ -22,9 +23,9 @@ impl ComposeAfter<Rotation3> for Rotation3 {
     type Output = Rotation3;
 
     #[inline]
-    fn after(self, prev: Rotation3) -> Rotation3 {
+    fn after(self, prev: Rotation3) -> Result<Rotation3, NumericalError> {
         // self * prev — apply prev first
-        self.compose(&prev)
+        Ok(self.compose(&prev))
     }
 }
 
@@ -32,7 +33,7 @@ impl<U: Unit> ComposeAfter<Translation3<U>> for Translation3<U> {
     type Output = Translation3<U>;
 
     #[inline]
-    fn after(self, prev: Translation3<U>) -> Translation3<U> {
+    fn after(self, prev: Translation3<U>) -> Result<Translation3<U>, NumericalError> {
         // Translations commute; compose as vector sum (self + prev).
         self.compose(&prev)
     }
@@ -42,7 +43,7 @@ impl<U: Unit> ComposeAfter<Isometry3<U>> for Isometry3<U> {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Isometry3<U>) -> Isometry3<U> {
+    fn after(self, prev: Isometry3<U>) -> Result<Isometry3<U>, NumericalError> {
         self.compose(&prev)
     }
 }
@@ -55,9 +56,9 @@ impl<U: Unit> ComposeAfter<Rotation3> for Translation3<U> {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Rotation3) -> Isometry3<U> {
+    fn after(self, prev: Rotation3) -> Result<Isometry3<U>, NumericalError> {
         // Translation * Rotation = (R, t)
-        Isometry3::new(prev, self)
+        Ok(Isometry3::new(prev, self))
     }
 }
 
@@ -65,10 +66,10 @@ impl<U: Unit> ComposeAfter<Translation3<U>> for Rotation3 {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Translation3<U>) -> Isometry3<U> {
+    fn after(self, prev: Translation3<U>) -> Result<Isometry3<U>, NumericalError> {
         // Rotation * Translation = (R, R * t)
-        let rotated_t = self.apply_array(prev.v);
-        Isometry3::new(self, Translation3::from_array(rotated_t))
+        let rotated_t = self.apply_array(*prev.as_array());
+        Ok(Isometry3::new(self, Translation3::from_result(rotated_t)?))
     }
 }
 
@@ -80,7 +81,7 @@ impl<U: Unit> ComposeAfter<Rotation3> for Isometry3<U> {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Rotation3) -> Isometry3<U> {
+    fn after(self, prev: Rotation3) -> Result<Isometry3<U>, NumericalError> {
         self.compose(&Isometry3::from_rotation(prev))
     }
 }
@@ -89,7 +90,7 @@ impl<U: Unit> ComposeAfter<Isometry3<U>> for Rotation3 {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Isometry3<U>) -> Isometry3<U> {
+    fn after(self, prev: Isometry3<U>) -> Result<Isometry3<U>, NumericalError> {
         Isometry3::from_rotation(self).compose(&prev)
     }
 }
@@ -98,7 +99,7 @@ impl<U: Unit> ComposeAfter<Translation3<U>> for Isometry3<U> {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Translation3<U>) -> Isometry3<U> {
+    fn after(self, prev: Translation3<U>) -> Result<Isometry3<U>, NumericalError> {
         self.compose(&Isometry3::from_translation(prev))
     }
 }
@@ -107,7 +108,7 @@ impl<U: Unit> ComposeAfter<Isometry3<U>> for Translation3<U> {
     type Output = Isometry3<U>;
 
     #[inline]
-    fn after(self, prev: Isometry3<U>) -> Isometry3<U> {
+    fn after(self, prev: Isometry3<U>) -> Result<Isometry3<U>, NumericalError> {
         Isometry3::from_translation(self).compose(&prev)
     }
 }

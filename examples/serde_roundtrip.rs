@@ -68,22 +68,26 @@ fn main() {
     assert!((d.z() - d_back.z()).abs() < eps);
 
     // Spherical position
-    let sp =
-        SphericalPosition::<Origin, World, Meter>::new_unchecked(45.0 * DEG, 30.0 * DEG, 100.0 * M);
+    let sp = SphericalPosition::<Origin, World, Meter>::from_canonical(
+        45.0 * DEG,
+        30.0 * DEG,
+        100.0 * M,
+    )
+    .unwrap();
     let sp_json = serde_json::to_string(&sp).expect("serialize spherical position");
     let sp_back: SphericalPosition<Origin, World, Meter> =
         serde_json::from_str(&sp_json).expect("deserialize spherical position");
-    assert!((sp.polar.value() - sp_back.polar.value()).abs() < eps);
-    assert!((sp.azimuth.value() - sp_back.azimuth.value()).abs() < eps);
-    assert_eq!(sp.distance, sp_back.distance);
+    assert!((sp.polar_angle().value() - sp_back.polar_angle().value()).abs() < eps);
+    assert!((sp.azimuth_angle().value() - sp_back.azimuth_angle().value()).abs() < eps);
+    assert_eq!(sp.radial_distance(), sp_back.radial_distance());
 
     // Spherical direction
-    let sd = SphericalDirection::<World>::new_unchecked(10.0 * DEG, 350.0 * DEG);
+    let sd = SphericalDirection::<World>::from_canonical(10.0 * DEG, 350.0 * DEG).unwrap();
     let sd_json = serde_json::to_string_pretty(&sd).expect("serialize spherical direction");
     let sd_back: SphericalDirection<World> =
         serde_json::from_str(&sd_json).expect("deserialize spherical direction");
-    assert!((sd.polar.value() - sd_back.polar.value()).abs() < eps);
-    assert!((sd.azimuth.value() - sd_back.azimuth.value()).abs() < eps);
+    assert!((sd.polar_angle().value() - sd_back.polar_angle().value()).abs() < eps);
+    assert!((sd.azimuth_angle().value() - sd_back.azimuth_angle().value()).abs() < eps);
 
     println!("Cartesian Position JSON:\n{p_json}\n");
     println!("Spherical Direction JSON:\n{sd_json}\n");

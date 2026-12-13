@@ -167,10 +167,10 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// This is a **zero-cost** operation: the components are preserved
     /// unchanged; only the compile-time frame tag `F` is replaced by `F2`.
     ///
-    /// Use after applying a mathematical rotation whose result still carries
-    /// the original frame tag.
+    /// The caller must establish that the components already use basis `F2`.
+    /// This operation changes metadata only.
     #[inline]
-    pub fn reinterpret_frame<F2: ReferenceFrame>(self) -> Vector<F2, U> {
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Vector<F2, U> {
         Vector::new(self.x(), self.y(), self.z())
     }
 }
@@ -293,14 +293,6 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
             .to_raw()
             .try_normalize()
             .map(super::Direction::from_xyz_unchecked)
-    }
-
-    /// Returns a unit direction, assuming non-zero magnitude.
-    ///
-    /// Requires a finite, nonzero norm that is representable without intermediate underflow.
-    #[inline]
-    pub fn normalize_unchecked(&self) -> super::Direction<F> {
-        super::Direction::from_xyz_unchecked(self.xyz.to_raw().normalize_unchecked())
     }
 }
 
@@ -594,7 +586,7 @@ mod tests {
         ]);
         assert_eq!(from_arr, v);
 
-        let dir = v.normalize_unchecked();
+        let dir = v.normalize().unwrap();
         let norm = (dir.x() * dir.x() + dir.y() * dir.y() + dir.z() * dir.z()).sqrt();
         assert!((norm - 1.0).abs() < 1e-12);
 

@@ -33,6 +33,40 @@ impl core::fmt::Display for NumericalError {
 
 impl core::error::Error for NumericalError {}
 
+/// Validates the output of arithmetic on finite inputs.
+#[inline]
+pub(crate) fn finite_result<const N: usize>(values: [f64; N]) -> Result<[f64; N], NumericalError> {
+    if values.iter().all(|value| value.is_finite()) {
+        Ok(values)
+    } else {
+        Err(NumericalError::OutOfRange)
+    }
+}
+
+/// Checks external input before running an affine operator.
+#[inline]
+pub(crate) fn checked_apply<const N: usize>(
+    input: [f64; N],
+    apply: impl FnOnce([f64; N]) -> [f64; N],
+) -> Result<[f64; N], NumericalError> {
+    if !input.iter().all(|value| value.is_finite()) {
+        return Err(NumericalError::NonFiniteInput);
+    }
+    finite_result(apply(input))
+}
+
+/// Validates a radial position input in its existing unit.
+#[inline]
+pub(crate) const fn validate_radius(radius: f64) -> Result<(), NumericalError> {
+    if !radius.is_finite() {
+        Err(NumericalError::NonFiniteInput)
+    } else if radius < 0.0 {
+        Err(NumericalError::InvalidCoordinates)
+    } else {
+        Ok(())
+    }
+}
+
 /// Scale first so evaluating the norm cannot overflow or underflow, even for
 /// finite inputs whose absolute norm is unrepresentable.
 pub(crate) fn normalize<const N: usize>(values: [f64; N]) -> Result<[f64; N], NumericalError> {

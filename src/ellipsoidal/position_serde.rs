@@ -8,7 +8,7 @@
 use super::Position;
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
-use crate::serde_utils::{collect_field, is_zero_sized, skip_unknown, take_required};
+use crate::serde_utils::{collect_field, has_center_params, skip_unknown, take_required};
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::angular::Degrees;
@@ -23,12 +23,12 @@ use alloc::string::String;
 impl<C, F, U> Serialize for Position<C, F, U>
 where
     C: ReferenceCenter,
-    C::Params: Serialize,
+    C::Params: Serialize + 'static,
     F: ReferenceFrame,
     U: LengthUnit,
 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let has_params = !is_zero_sized(&self.center_params);
+        let has_params = has_center_params(&self.center_params);
         let field_count = if has_params { 4 } else { 3 };
         let mut state = serializer.serialize_struct("Position", field_count)?;
         state.serialize_field("lon_deg", &self.lon)?;
@@ -44,7 +44,7 @@ where
 impl<'de, C, F, U> Deserialize<'de> for Position<C, F, U>
 where
     C: ReferenceCenter,
-    C::Params: Deserialize<'de> + Default,
+    C::Params: Deserialize<'de> + 'static,
     F: ReferenceFrame,
     U: LengthUnit,
 {
@@ -54,7 +54,7 @@ where
         impl<'de, C, F, U> Visitor<'de> for EllipsoidalVisitor<C, F, U>
         where
             C: ReferenceCenter,
-            C::Params: Deserialize<'de> + Default,
+            C::Params: Deserialize<'de> + 'static,
             F: ReferenceFrame,
             U: LengthUnit,
         {
@@ -88,15 +88,11 @@ where
                 let lon = take_required(lon, "lon_deg")?;
                 let lat = take_required(lat, "lat_deg")?;
                 let height = take_required(height, "height")?;
-                let center_params = center_params.unwrap_or_default();
+                let center_params =
+                    crate::serde_utils::read_center_params::<_, M::Error>(center_params)?;
 
-                Ok(Position {
-                    lon,
-                    lat,
-                    height,
-                    center_params,
-                    _frame: PhantomData,
-                })
+                Position::new_with_params(center_params, lon, lat, height)
+                    .map_err(serde::de::Error::custom)
             }
         }
 

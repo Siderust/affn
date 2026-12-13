@@ -139,83 +139,88 @@ fn local_geod_frame_has_wgs84_ellipsoid() {
 
 #[test]
 fn new_stores_values_without_normalisation_change() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(45.0 * DEG, -30.0 * DEG, 100.0 * M);
-    assert_eq!(p.lon, 45.0 * DEG);
-    assert_eq!(p.lat, -30.0 * DEG);
-    assert_eq!(p.height, 100.0 * M);
+    let p = Position::<LocalCenter, LocalFrame, Meter>::new(45.0 * DEG, -30.0 * DEG, 100.0 * M)
+        .unwrap();
+    assert_eq!(p.longitude(), 45.0 * DEG);
+    assert_eq!(p.latitude(), -30.0 * DEG);
+    assert_eq!(p.ellipsoidal_height(), 100.0 * M);
 }
 
 #[test]
 fn new_normalises_longitude_above_180() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(270.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p =
+        Position::<LocalCenter, LocalFrame, Meter>::new(270.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     assert!(
-        (p.lon.value() - (-90.0)).abs() < 1e-12,
+        (p.longitude().value() - (-90.0)).abs() < 1e-12,
         "lon={}",
-        p.lon.value()
+        p.longitude().value()
     );
 }
 
 #[test]
 fn new_normalises_longitude_negative() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(-200.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p =
+        Position::<LocalCenter, LocalFrame, Meter>::new(-200.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     assert!(
-        (p.lon.value() - 160.0).abs() < 1e-12,
+        (p.longitude().value() - 160.0).abs() < 1e-12,
         "lon={}",
-        p.lon.value()
+        p.longitude().value()
     );
 }
 
 #[test]
 fn new_normalises_latitude_past_pole() {
     // lat=100° → reflected to 80° with lon flipped by 180°
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(0.0 * DEG, 100.0 * DEG, 0.0 * M);
+    let p =
+        Position::<LocalCenter, LocalFrame, Meter>::new(0.0 * DEG, 100.0 * DEG, 0.0 * M).unwrap();
     assert!(
-        (p.lat.value() - 80.0).abs() < 1e-12,
+        (p.latitude().value() - 80.0).abs() < 1e-12,
         "lat={}",
-        p.lat.value()
+        p.latitude().value()
     );
     assert!(
-        (p.lon.value() - (-180.0)).abs() < 1e-12,
+        (p.longitude().value() - (-180.0)).abs() < 1e-12,
         "lon={}",
-        p.lon.value()
+        p.longitude().value()
     );
 }
 
 #[test]
 fn new_normalises_latitude_negative_past_pole() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(-20.0 * DEG, -100.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, LocalFrame, Meter>::new(-20.0 * DEG, -100.0 * DEG, 0.0 * M)
+        .unwrap();
     assert!(
-        (p.lat.value() - (-80.0)).abs() < 1e-12,
+        (p.latitude().value() - (-80.0)).abs() < 1e-12,
         "lat={}",
-        p.lat.value()
+        p.latitude().value()
     );
     assert!(
-        (p.lon.value() - 160.0).abs() < 1e-12,
+        (p.longitude().value() - 160.0).abs() < 1e-12,
         "lon={}",
-        p.lon.value()
+        p.longitude().value()
     );
 }
 
 #[test]
-fn new_raw_does_not_normalise() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new_raw(540.0 * DEG, 200.0 * DEG, 1.0 * M);
-    assert_eq!(p.lon, 540.0 * DEG);
-    assert_eq!(p.lat, 200.0 * DEG);
+fn nonfinite_coordinates_are_rejected() {
+    let result =
+        Position::<LocalCenter, LocalFrame, Meter>::new(f64::NAN * DEG, 0.0 * DEG, 1.0 * M);
+    assert!(matches!(result, Err(affn::NumericalError::NonFiniteInput)));
 }
 
 #[test]
 fn try_new_succeeds_and_normalises() {
     let p = Position::<LocalCenter, LocalFrame, Meter>::try_new(0.0 * DEG, 271.0 * DEG, 0.0 * M)
         .unwrap();
-    assert!((p.lat.value() - (-89.0)).abs() < 1e-12);
+    assert!((p.latitude().value() - (-89.0)).abs() < 1e-12);
 }
 
 #[test]
 fn origin_constant_is_zero() {
     let origin = Position::<LocalCenter, LocalFrame, Meter>::ORIGIN;
-    assert_eq!(origin.lon, 0.0 * DEG);
-    assert_eq!(origin.lat, 0.0 * DEG);
-    assert_eq!(origin.height, 0.0 * M);
+    assert_eq!(origin.longitude(), 0.0 * DEG);
+    assert_eq!(origin.latitude(), 0.0 * DEG);
+    assert_eq!(origin.ellipsoidal_height(), 0.0 * M);
 }
 
 #[test]
@@ -231,29 +236,37 @@ fn default_equals_origin() {
 
 #[test]
 fn equality_same_values() {
-    let a = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M);
-    let b = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M);
+    let a =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M).unwrap();
+    let b =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M).unwrap();
     assert_eq!(a, b);
 }
 
 #[test]
 fn inequality_different_lon() {
-    let a = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M);
-    let b = Position::<LocalCenter, LocalFrame, Meter>::new(11.0 * DEG, 20.0 * DEG, 30.0 * M);
+    let a =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M).unwrap();
+    let b =
+        Position::<LocalCenter, LocalFrame, Meter>::new(11.0 * DEG, 20.0 * DEG, 30.0 * M).unwrap();
     assert_ne!(a, b);
 }
 
 #[test]
 fn inequality_different_lat() {
-    let a = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M);
-    let b = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 21.0 * DEG, 30.0 * M);
+    let a =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M).unwrap();
+    let b =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 21.0 * DEG, 30.0 * M).unwrap();
     assert_ne!(a, b);
 }
 
 #[test]
 fn inequality_different_height() {
-    let a = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M);
-    let b = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 31.0 * M);
+    let a =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 30.0 * M).unwrap();
+    let b =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 31.0 * M).unwrap();
     assert_ne!(a, b);
 }
 
@@ -267,8 +280,9 @@ fn kilometer_height_stored_correctly() {
         0.0 * DEG,
         0.0 * DEG,
         Kilometers::new(7.5),
-    );
-    assert_eq!(p.height, Kilometers::new(7.5));
+    )
+    .unwrap();
+    assert_eq!(p.ellipsoidal_height(), Kilometers::new(7.5));
 }
 
 // =============================================================================
@@ -278,12 +292,13 @@ fn kilometer_height_stored_correctly() {
 #[test]
 fn new_with_params_stores_center_params() {
     let params = SiteParams { id: 99 };
-    let p = Position::<ParametrizedCenter, LocalFrame, Meter>::new_raw_with_params(
+    let p = Position::<ParametrizedCenter, LocalFrame, Meter>::new_with_params(
         params.clone(),
         15.0 * DEG,
         -5.0 * DEG,
         500.0 * M,
-    );
+    )
+    .unwrap();
     assert_eq!(p.center_params(), &params);
 }
 
@@ -295,9 +310,10 @@ fn new_with_params_normalises() {
         540.0 * DEG,
         100.0 * DEG,
         0.0 * M,
-    );
-    assert_eq!(p.lon, 0.0 * DEG);
-    assert_eq!(p.lat, 80.0 * DEG);
+    )
+    .unwrap();
+    assert_eq!(p.longitude(), 0.0 * DEG);
+    assert_eq!(p.latitude(), 80.0 * DEG);
 }
 
 // =============================================================================
@@ -308,36 +324,36 @@ fn new_with_params_normalises() {
 #[test]
 #[cfg(feature = "astro")]
 fn ecef_named_getter_lat() {
-    let p = Position::<LocalCenter, ECEF, Meter>::new(12.0 * DEG, 48.0 * DEG, 200.0 * M);
-    assert_eq!(p.lat(), p.lat);
+    let p = Position::<LocalCenter, ECEF, Meter>::new(12.0 * DEG, 48.0 * DEG, 200.0 * M).unwrap();
+    assert_eq!(p.lat(), p.latitude());
 }
 
 #[test]
 #[cfg(feature = "astro")]
 fn ecef_named_getter_lon() {
-    let p = Position::<LocalCenter, ECEF, Meter>::new(12.0 * DEG, 48.0 * DEG, 200.0 * M);
-    assert_eq!(p.lon(), p.lon);
+    let p = Position::<LocalCenter, ECEF, Meter>::new(12.0 * DEG, 48.0 * DEG, 200.0 * M).unwrap();
+    assert_eq!(p.lon(), p.longitude());
 }
 
 #[test]
 #[cfg(feature = "astro")]
 fn ecef_named_getter_altitude() {
-    let p = Position::<LocalCenter, ECEF, Meter>::new(12.0 * DEG, 48.0 * DEG, 200.0 * M);
-    assert_eq!(p.altitude(), p.height);
+    let p = Position::<LocalCenter, ECEF, Meter>::new(12.0 * DEG, 48.0 * DEG, 200.0 * M).unwrap();
+    assert_eq!(p.altitude(), p.ellipsoidal_height());
 }
 
 #[test]
 #[cfg(feature = "astro")]
 fn itrf_named_getter_lat() {
-    let p = Position::<LocalCenter, ITRF, Meter>::new(5.0 * DEG, 51.0 * DEG, 10.0 * M);
-    assert_eq!(p.lat(), p.lat);
+    let p = Position::<LocalCenter, ITRF, Meter>::new(5.0 * DEG, 51.0 * DEG, 10.0 * M).unwrap();
+    assert_eq!(p.lat(), p.latitude());
 }
 
 #[test]
 #[cfg(feature = "astro")]
 fn itrf_named_getter_altitude() {
-    let p = Position::<LocalCenter, ITRF, Meter>::new(5.0 * DEG, 51.0 * DEG, 10.0 * M);
-    assert_eq!(p.altitude(), p.height);
+    let p = Position::<LocalCenter, ITRF, Meter>::new(5.0 * DEG, 51.0 * DEG, 10.0 * M).unwrap();
+    assert_eq!(p.altitude(), p.ellipsoidal_height());
 }
 
 // =============================================================================
@@ -349,7 +365,7 @@ const TOL_M: f64 = 0.001; // 1 mm absolute tolerance
 #[test]
 fn to_cartesian_equator_prime_meridian_on_ellipsoid() {
     // At (0°, 0°, h=0), X = a, Y = 0, Z = 0
-    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(
         (cart.x().value() - Wgs84::A).abs() < TOL_M,
@@ -363,7 +379,7 @@ fn to_cartesian_equator_prime_meridian_on_ellipsoid() {
 #[test]
 fn to_cartesian_north_pole_on_ellipsoid() {
     // At (0°, 90°, h=0), X = 0, Y = 0, Z = b
-    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M).unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(cart.x().value().abs() < TOL_M, "x={}", cart.x().value());
     assert!(cart.y().value().abs() < TOL_M, "y={}", cart.y().value());
@@ -376,7 +392,8 @@ fn to_cartesian_north_pole_on_ellipsoid() {
 
 #[test]
 fn to_cartesian_south_pole_on_ellipsoid() {
-    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, -90.0 * DEG, 0.0 * M);
+    let p =
+        Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, -90.0 * DEG, 0.0 * M).unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(cart.x().value().abs() < TOL_M, "x={}", cart.x().value());
     assert!(cart.y().value().abs() < TOL_M, "y={}", cart.y().value());
@@ -390,7 +407,7 @@ fn to_cartesian_south_pole_on_ellipsoid() {
 #[test]
 fn to_cartesian_90deg_meridian_equator() {
     // At (90°, 0°, h=0), X = 0, Y = a, Z = 0
-    let p = Position::<LocalCenter, GeodFrame, Meter>::new(90.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, GeodFrame, Meter>::new(90.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     assert!(cart.x().value().abs() < TOL_M, "x={}", cart.x().value());
     assert!(
@@ -404,7 +421,7 @@ fn to_cartesian_90deg_meridian_equator() {
 #[test]
 fn to_cartesian_height_adds_radially_at_equator() {
     let h = 1000.0_f64;
-    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, h * M);
+    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, h * M).unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     // At equator/prime-meridian, X = a + h, Y = Z = 0
     assert!(
@@ -418,7 +435,7 @@ fn to_cartesian_height_adds_radially_at_equator() {
 
 #[test]
 fn to_cartesian_output_in_kilometers() {
-    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let cart = p.to_cartesian::<Kilometer>().unwrap();
     assert!(
         (cart.x().value() - Wgs84::A / 1000.0).abs() < 0.001,
@@ -431,7 +448,8 @@ fn to_cartesian_output_in_kilometers() {
 fn to_cartesian_la_palma_observatory_approx() {
     // Roque de los Muchachos: lat≈28.75°, lon≈−17.89°, h≈2396 m
     let p =
-        Position::<LocalCenter, GeodFrame, Meter>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M);
+        Position::<LocalCenter, GeodFrame, Meter>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M)
+            .unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     // Expected WGS84 ECEF for Roque de los Muchachos
     // (verified against online converters)
@@ -461,7 +479,8 @@ fn round_trip(lon_deg: f64, lat_deg: f64, h_m: f64) {
         Degrees::new(lon_deg),
         Degrees::new(lat_deg),
         Meters::new(h_m),
-    );
+    )
+    .unwrap();
     let cart = orig.to_cartesian::<Meter>().unwrap();
     let back = Position::<LocalCenter, GeodFrame, Meter>::from_cartesian::<Meter>(&cart).unwrap();
 
@@ -469,22 +488,22 @@ fn round_trip(lon_deg: f64, lat_deg: f64, h_m: f64) {
     const H: f64 = 0.001; // 1 mm
 
     assert!(
-        (back.lon.value() - orig.lon.value()).abs() < ANG,
+        (back.longitude().value() - orig.longitude().value()).abs() < ANG,
         "lon: orig={} back={}",
-        orig.lon.value(),
-        back.lon.value()
+        orig.longitude().value(),
+        back.longitude().value()
     );
     assert!(
-        (back.lat.value() - orig.lat.value()).abs() < ANG,
+        (back.latitude().value() - orig.latitude().value()).abs() < ANG,
         "lat: orig={} back={}",
-        orig.lat.value(),
-        back.lat.value()
+        orig.latitude().value(),
+        back.latitude().value()
     );
     assert!(
-        (back.height.value() - orig.height.value()).abs() < H,
+        (back.ellipsoidal_height().value() - orig.ellipsoidal_height().value()).abs() < H,
         "h: orig={} back={}",
-        orig.height.value(),
-        back.height.value()
+        orig.ellipsoidal_height().value(),
+        back.ellipsoidal_height().value()
     );
 }
 
@@ -548,23 +567,27 @@ fn to_cartesian_km_then_from_cartesian_km() {
         20.0 * DEG,
         55.0 * DEG,
         Kilometers::new(0.5),
-    );
+    )
+    .unwrap();
     let cart = orig.to_cartesian::<Kilometer>().unwrap();
     let back =
         Position::<LocalCenter, GeodFrame, Kilometer>::from_cartesian::<Kilometer>(&cart).unwrap();
-    assert!((back.lat.value() - orig.lat.value()).abs() < 1e-9);
-    assert!((back.lon.value() - orig.lon.value()).abs() < 1e-9);
-    assert!((back.height.value() - orig.height.value()).abs() < 1e-6); // 1 mm in km
+    assert!((back.latitude().value() - orig.latitude().value()).abs() < 1e-9);
+    assert!((back.longitude().value() - orig.longitude().value()).abs() < 1e-9);
+    assert!((back.ellipsoidal_height().value() - orig.ellipsoidal_height().value()).abs() < 1e-6);
+    // 1 mm in km
 }
 
 #[test]
 fn meter_and_kilometer_input_produce_equal_cartesian_output() {
-    let p_m = Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 45.0 * DEG, 1000.0 * M);
+    let p_m =
+        Position::<LocalCenter, GeodFrame, Meter>::new(0.0 * DEG, 45.0 * DEG, 1000.0 * M).unwrap();
     let p_km = Position::<LocalCenter, GeodFrame, Kilometer>::new(
         0.0 * DEG,
         45.0 * DEG,
         Kilometers::new(1.0),
-    );
+    )
+    .unwrap();
     let c_m = p_m.to_cartesian::<Meter>().unwrap();
     let c_km = p_km.to_cartesian::<Meter>().unwrap();
     assert!((c_m.x().value() - c_km.x().value()).abs() < 0.01);
@@ -578,7 +601,8 @@ fn meter_and_kilometer_input_produce_equal_cartesian_output() {
 
 #[test]
 fn display_contains_center_and_frame_names() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M);
+    let p =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M).unwrap();
     let s = p.to_string();
     assert!(s.contains("LocalCenter"), "display: {s}");
     assert!(s.contains("LocalFrame"), "display: {s}");
@@ -586,7 +610,8 @@ fn display_contains_center_and_frame_names() {
 
 #[test]
 fn display_contains_coordinates() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M);
+    let p =
+        Position::<LocalCenter, LocalFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M).unwrap();
     let s = p.to_string();
     assert!(s.contains("10"), "display: {s}");
     assert!(s.contains("20"), "display: {s}");
@@ -599,7 +624,7 @@ fn display_contains_coordinates() {
 #[test]
 #[cfg(feature = "astro")]
 fn ecef_equator_x_equals_wgs84_a() {
-    let p = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let c = p.to_cartesian::<Meter>().unwrap();
     assert!(
         (c.x().value() - Wgs84::A).abs() < TOL_M,
@@ -611,7 +636,7 @@ fn ecef_equator_x_equals_wgs84_a() {
 #[test]
 #[cfg(feature = "astro")]
 fn itrf_equator_x_equals_grs80_a() {
-    let p = Position::<LocalCenter, ITRF, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let p = Position::<LocalCenter, ITRF, Meter>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let c = p.to_cartesian::<Meter>().unwrap();
     assert!(
         (c.x().value() - Grs80::A).abs() < TOL_M,
@@ -623,8 +648,8 @@ fn itrf_equator_x_equals_grs80_a() {
 #[test]
 #[cfg(feature = "astro")]
 fn ecef_and_itrf_differ_at_45deg_due_to_different_ellipsoids() {
-    let pe = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
-    let pi = Position::<LocalCenter, ITRF, Meter>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+    let pe = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
+    let pi = Position::<LocalCenter, ITRF, Meter>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
     let ce = pe.to_cartesian::<Meter>().unwrap();
     let ci = pi.to_cartesian::<Meter>().unwrap();
     let diff = ((ce.x().value() - ci.x().value()).powi(2)
@@ -638,10 +663,10 @@ fn ecef_and_itrf_differ_at_45deg_due_to_different_ellipsoids() {
 #[test]
 #[cfg(feature = "astro")]
 fn ecef_greenwich_round_trip() {
-    let p = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M);
+    let p = Position::<LocalCenter, ECEF, Meter>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M).unwrap();
     let cart = p.to_cartesian::<Meter>().unwrap();
     let back = Position::<LocalCenter, ECEF, Meter>::from_cartesian::<Meter>(&cart).unwrap();
-    assert!((back.lat.value() - p.lat.value()).abs() < 1e-10);
-    assert!((back.lon.value() - p.lon.value()).abs() < 1e-10);
-    assert!((back.height.value() - p.height.value()).abs() < 0.001);
+    assert!((back.latitude().value() - p.latitude().value()).abs() < 1e-10);
+    assert!((back.longitude().value() - p.longitude().value()).abs() < 1e-10);
+    assert!((back.ellipsoidal_height().value() - p.ellipsoidal_height().value()).abs() < 0.001);
 }

@@ -3,7 +3,7 @@
 use super::Position;
 use crate::centers::ReferenceCenter;
 use crate::frames::SphericalNaming;
-use crate::serde_utils::{collect_field, is_zero_sized, skip_unknown, take_required};
+use crate::serde_utils::{collect_field, has_center_params, skip_unknown, take_required};
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::angular::Degrees;
@@ -19,7 +19,7 @@ use alloc::string::String;
 impl<C, F, U> Serialize for Position<C, F, U>
 where
     C: ReferenceCenter,
-    C::Params: Serialize,
+    C::Params: Serialize + 'static,
     F: SphericalNaming,
     U: LengthUnit,
 {
@@ -27,7 +27,7 @@ where
         let polar_name = F::polar_name();
         let azimuth_name = F::azimuth_name();
         let distance_name = F::distance_name();
-        let has_params = !is_zero_sized(&self.center_params);
+        let has_params = has_center_params(&self.center_params);
 
         let field_count = if has_params { 4 } else { 3 };
         let mut state = serializer.serialize_struct("Position", field_count)?;
@@ -44,7 +44,7 @@ where
 impl<'de, C, F, U> Deserialize<'de> for Position<C, F, U>
 where
     C: ReferenceCenter,
-    C::Params: Deserialize<'de> + Default,
+    C::Params: Deserialize<'de> + 'static,
     F: SphericalNaming,
     U: LengthUnit,
 {
@@ -54,7 +54,7 @@ where
         impl<'de, C, F, U> Visitor<'de> for PositionVisitor<C, F, U>
         where
             C: ReferenceCenter,
-            C::Params: Deserialize<'de> + Default,
+            C::Params: Deserialize<'de> + 'static,
             F: SphericalNaming,
             U: LengthUnit,
         {
@@ -97,14 +97,16 @@ where
                 let polar = take_required(polar, polar_name)?;
                 let azimuth = take_required(azimuth, azimuth_name)?;
                 let distance = take_required(distance, distance_name)?;
-                let center_params = center_params.unwrap_or_default();
+                let center_params =
+                    crate::serde_utils::read_center_params::<_, M::Error>(center_params)?;
 
-                Ok(Position::new_with_params(
-                    center_params,
-                    polar,
-                    azimuth,
-                    distance,
-                ))
+                if distance.value() < 0.0 {
+                    return Err(serde::de::Error::custom(
+                        crate::NumericalError::InvalidCoordinates,
+                    ));
+                }
+                Position::new_with_params(center_params, polar, azimuth, distance)
+                    .map_err(serde::de::Error::custom)
             }
         }
 
