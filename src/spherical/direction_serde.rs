@@ -61,7 +61,7 @@ impl<'de, F: SphericalNaming> Deserialize<'de> for Direction<F> {
                 let polar = take_required(polar, polar_name)?;
                 let azimuth = take_required(azimuth, azimuth_name)?;
 
-                Direction::try_new(polar, azimuth).map_err(serde::de::Error::custom)
+                Direction::from_canonical(polar, azimuth).map_err(serde::de::Error::custom)
             }
         }
 

@@ -98,7 +98,7 @@ impl<A: InterpolationAbscissa> HermiteBasis<A> {
 }
 
 /// A value that can be combined by cubic Hermite interpolation over abscissa
-/// type `X`.
+/// type `A`.
 ///
 /// Implementations operate on complete typed values, preserving all frame,
 /// center, and unit tags carried by the type.
@@ -124,12 +124,14 @@ pub trait HermiteInterpolable<A: InterpolationAbscissa>: Sized {
         dy1: Self::Derivative,
     ) -> Self::Derivative;
 
-    /// Returns whether this value is finite.
+    /// Checks a sample or interpolated value. Override this for representations
+    /// that can contain non-finite values.
     fn hermite_value_is_finite(&self) -> bool {
         true
     }
 
-    /// Returns whether this derivative is finite.
+    /// Checks a sample or interpolated derivative. Override this for
+    /// representations that can contain non-finite derivatives.
     fn hermite_derivative_is_finite(_derivative: &Self::Derivative) -> bool {
         true
     }

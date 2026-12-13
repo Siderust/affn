@@ -11,6 +11,14 @@ use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};
 
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "snake_case")]
+enum ComponentField {
+    Xyz,
+    #[serde(other)]
+    Unknown,
+}
+
 // =============================================================================
 // Vector<F, U>
 // =============================================================================
@@ -36,10 +44,10 @@ impl<'de, F: ReferenceFrame, U: Unit> Deserialize<'de> for Vector<F, U> {
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut xyz: Option<XYZ<Quantity<U>>> = None;
-                while let Some(key) = map.next_key::<&str>()? {
+                while let Some(key) = map.next_key::<ComponentField>()? {
                     match key {
-                        "xyz" => collect_field(&mut xyz, "xyz", &mut map)?,
-                        _ => skip_unknown(&mut map)?,
+                        ComponentField::Xyz => collect_field(&mut xyz, "xyz", &mut map)?,
+                        ComponentField::Unknown => skip_unknown(&mut map)?,
                     }
                 }
                 Ok(Vector::from_xyz(take_required(xyz, "xyz")?))
@@ -77,10 +85,10 @@ impl<'de, F: ReferenceFrame> Deserialize<'de> for Direction<F> {
                 // Direction<F> is always XYZ<f64> — directions are dimensionless
                 // unit vectors, so there is no length unit U, unlike Vector<F, U>.
                 let mut xyz: Option<XYZ<f64>> = None;
-                while let Some(key) = map.next_key::<&str>()? {
+                while let Some(key) = map.next_key::<ComponentField>()? {
                     match key {
-                        "xyz" => collect_field(&mut xyz, "xyz", &mut map)?,
-                        _ => skip_unknown(&mut map)?,
+                        ComponentField::Xyz => collect_field(&mut xyz, "xyz", &mut map)?,
+                        ComponentField::Unknown => skip_unknown(&mut map)?,
                     }
                 }
                 let xyz = take_required(xyz, "xyz")?;

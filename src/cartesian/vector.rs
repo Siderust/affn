@@ -195,12 +195,6 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
         )))
     }
 
-    /// Returns the negation of this vector.
-    #[inline]
-    pub fn negate(&self) -> Self {
-        Self::from_xyz(-self.xyz)
-    }
-
     /// Returns whether all vector components are finite.
     #[inline]
     pub fn is_finite(&self) -> bool {
@@ -253,12 +247,10 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>> Vector<F, U> {
     /// Returns a vector whose components are in the squared unit `U·U`.
     #[inline]
     pub fn cross(&self, other: &Self) -> Vector<F, <U as UnitMul<U>>::Output> {
-        let raw = self.xyz.to_raw().cross(&other.xyz.to_raw());
-        Vector::<F, <U as UnitMul<U>>::Output>::new(
-            Quantity::new(raw.x()),
-            Quantity::new(raw.y()),
-            Quantity::new(raw.z()),
-        )
+        Vector::from_xyz(XYZ::from_array(crate::components::cross(
+            *self.as_array(),
+            *other.as_array(),
+        )))
     }
 }
 
@@ -329,7 +321,7 @@ impl<F: ReferenceFrame, U: Unit> Neg for Vector<F, U> {
 
     #[inline]
     fn neg(self) -> Self::Output {
-        self.negate()
+        Self::from_xyz(-self.xyz)
     }
 }
 
@@ -564,7 +556,7 @@ mod tests {
         let scaled = v.scale(2.0);
         assert_eq!(scaled, DispM::new(2.0, 4.0, 6.0));
 
-        let neg = v.negate();
+        let neg = -v;
         assert!((neg.x().value() + 1.0).abs() < 1e-12);
         assert!((neg.y().value() + 2.0).abs() < 1e-12);
 

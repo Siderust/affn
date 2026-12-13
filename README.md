@@ -348,25 +348,44 @@ Run the included examples:
 - `cargo run --example spherical_roundtrip`
 - `cargo run --example serde_roundtrip --features serde`
 
+## Interpolation
+
+The `alloc` feature provides piecewise cubic Hermite tables. Samples carry
+values and first derivatives in one fixed reference context. Use qtty quantity
+abscissae for physical domains so derivative units follow from the value and
+abscissa units. See the [interpolation module](https://docs.rs/affn/latest/affn/interpolation/cubic_hermite/)
+for the supported types, closed domain and failure conditions.
+
 ## Serde (optional)
 
-`affn` supports `serde` serialization for its core coordinate types behind an opt-in feature flag.
+Enable with `cargo add affn --features serde`. AFFN's geometry payloads use
+**fixed typed schemas**. The enclosing application or protocol must agree on
+the concrete AFFN type, including geometric kind, coordinate convention,
+frame, center, unit and numerical representation. A bare payload is
+insufficient to infer these. In particular, qtty's default representation
+encodes the scalar alone, and Cartesian positions and vectors can share
+an identical payload shape.
 
-Add `affn` with the `serde` feature enabled:
+| Type | Payload and validation |
+| --- | --- |
+| Cartesian position, vector | `xyz` in the declared unit. Positions additionally carry runtime center parameters when applicable. Components use the format's scalar semantics. |
+| Cartesian direction | Dimensionless `xyz`, with finite squared norm within `1e-10` of one. |
+| Spherical direction, position | Frame-defined angle field names with canonical angles in degrees. Positions additionally carry a finite nonnegative radius in the declared unit and runtime center parameters when applicable. |
+| Ellipsoidal position | Canonical `lon_deg` and `lat_deg`, signed finite `height` in the declared unit, and runtime center parameters when applicable. The declared frame supplies the ellipsoid for conversions. |
+| Conic parameters and oriented conics | Shape parameters and, for oriented conics, orientation angles in degrees. Constructors validate domain, orientation and any declared conic-kind constraint. Frame and length unit come from the declared type. |
+| Standalone `XYZ<T>` | Three components of the declared type. The caller supplies geometric interpretation. |
 
-```sh
-cargo add affn --features serde
-```
+A position with center parameters other than `()` requires
+`center_params`, including for zero-sized parameter types. Geometry map
+readers reject missing or duplicate required fields and accept unknown
+fields as extensions. Callers handling multiple wire types need an outer
+discriminator wherever payload shapes overlap. Canonical angular schemas read
+coordinates as stored, without folding or wrapping them.
+Conic kind and error enums use their Serde variant representations.
+Standalone unit frame, ellipsoid and conic-kind markers use Serde unit
+representations. AFFN provides no built-in self-describing geometry envelope.
 
-This feature also forwards serialization support to dependencies where needed, such as `qtty/serde`. Use `affn::qtty` for quantities rather than a separate direct `qtty` dependency.
-
-To run the serde example:
-
-- `cargo run --example serde_roundtrip --features serde`
-
-Or to run tests including serde round-trips:
-
-- `cargo test --features serde`
+Run the example with `cargo run --example serde_roundtrip --features serde`.
 
 ## License
 

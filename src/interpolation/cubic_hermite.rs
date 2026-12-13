@@ -1,23 +1,31 @@
 //! Cubic Hermite interpolation tables.
 //!
-//! Cubic Hermite interpolation is C1 continuous when neighboring samples carry
-//! consistent first derivatives. Tables never extrapolate outside their
-//! abscissa coverage.
+//! A table needs at least two finite nodes with strictly increasing
+//! abscissae and finite, representable widths between adjacent nodes. Signed
+//! zeros denote the same abscissa. Values and first derivatives are returned
+//! directly at every node. The piecewise polynomial is C1 in exact arithmetic
+//! and the table rejects queries outside its closed sample interval.
 //!
-//! Use typed `qtty::Quantity` abscissae for physical domains such as time,
-//! length, or angle. Raw `f64` abscissae are intended only for explicitly
-//! scalar interpolation, for example [`ScalarCubicHermiteTable`].
+//! Built-in values are `f64` (with a scalar abscissa), qtty quantities,
+//! Cartesian free vectors and Cartesian positions with stateless centers.
+//! Frames, centers and units are fixed by the value type. A scalar abscissa
+//! is dimensionless, so derivatives have the value's unit. A quantity
+//! abscissa carries a physical unit and derivatives use the qtty quotient
+//! unit. Positions use a segment-local chord and a vector derivative.
+//! Use continuously varying Cartesian coordinates in a common reference
+//! context and provide derivatives with respect to the chosen abscissa.
 //!
-//! `Position` interpolation is affine-safe: it interpolates from a segment-local
-//! origin using a chord displacement and never adds two positions. Position
-//! support currently requires centers with `Params = ()`; parameterized centers
-//! need a future checked API.
+//! Arithmetic uses the supported real representations of these types.
+//! Identical values and zero derivatives are valid. Non-finite results caused
+//! by intermediate overflow (for example a chord outside the representable
+//! range), or by derivative arithmetic on a very narrow segment, are errors.
+//! The table does not enforce monotonicity or bounds on interior values.
 
 use alloc::vec::Vec;
 
 use super::error::InterpolationError;
 use super::traits::{HermiteBasis, HermiteInterpolable};
-use super::InterpolationAbscissa;
+use super::{AbscissaDelta, InterpolationAbscissa};
 
 /// A Hermite table node.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +104,10 @@ where
     T: HermiteInterpolable<A> + Clone,
     T::Derivative: Clone,
 {
-    /// Evaluates the table without extrapolation.
+    /// Evaluates the closed sample interval and returns stored values at exact knots.
+    ///
+    /// Returns an error for non-finite or out-of-interval queries or non-finite
+    /// value or derivative results reported by the value type.
     pub fn evaluate(
         &self,
         abscissa: A,
@@ -135,7 +146,7 @@ where
         let tau = abscissa.normalize_between(s0.abscissa, s1.abscissa)?;
         let basis = HermiteBasis::<A>::new(tau, dx);
 
-        Ok(HermiteTableEvaluation {
+        let evaluation = HermiteTableEvaluation {
             value: T::hermite_value(
                 basis,
                 s0.value.clone(),
@@ -151,7 +162,15 @@ where
                 s1.derivative.clone(),
             ),
             abscissa,
-        })
+        };
+        if !evaluation.value.hermite_value_is_finite()
+            || !T::hermite_derivative_is_finite(&evaluation.derivative)
+        {
+            return Err(InterpolationError::Numerical(
+                crate::NumericalError::OutOfRange,
+            ));
+        }
+        Ok(evaluation)
     }
 
     fn range(&self) -> (A, A) {
@@ -200,11 +219,13 @@ fn validate_sorted<A: InterpolationAbscissa>(
     let mut previous = None;
     for abscissa in abscissae {
         if let Some(previous) = previous {
-            if abscissa.cmp_abscissa(previous).is_eq() {
-                return Err(InterpolationError::DuplicateAbscissa);
+            match abscissa.cmp_abscissa(previous) {
+                core::cmp::Ordering::Equal => return Err(InterpolationError::DuplicateAbscissa),
+                core::cmp::Ordering::Less => return Err(InterpolationError::UnsortedAbscissa),
+                core::cmp::Ordering::Greater => {}
             }
-            if abscissa.cmp_abscissa(previous).is_lt() {
-                return Err(InterpolationError::UnsortedAbscissa);
+            if !abscissa.delta_since(previous).diagnostic_raw().is_finite() {
+                return Err(InterpolationError::InvalidSegmentWidth);
             }
         }
         previous = Some(abscissa);

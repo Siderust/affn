@@ -52,3 +52,13 @@ pub(crate) fn dot<S: Scalar, const N: usize>(lhs: [S; N], rhs: [S; N]) -> S {
 pub(crate) fn divide<const N: usize>(values: [f64; N], divisor: f64) -> [f64; N] {
     values.map(|value| value / divisor)
 }
+
+/// Right-handed cross product in three dimensions.
+#[inline]
+pub(crate) fn cross<T, O>([ax, ay, az]: [T; 3], [bx, by, bz]: [T; 3]) -> [O; 3]
+where
+    T: Copy + core::ops::Mul<Output = O>,
+    O: core::ops::Sub<Output = O>,
+{
+    [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
+}

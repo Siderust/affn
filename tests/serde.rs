@@ -637,3 +637,49 @@ fn zero_sized_runtime_context_is_explicit() {
     let error = serde_json::from_value::<ContextPoint>(json).unwrap_err();
     assert!(error.to_string().contains("missing field `center_params`"));
 }
+
+#[test]
+fn coordinate_schemas_reject_noncanonical_angles_and_incompatible_fields() {
+    type Geodetic = affn::ellipsoidal::Position<TestCenter, TestFrame, Meter>;
+    type Spherical = SphericalPosition<TestCenter, TestFrame, Meter>;
+
+    assert!(serde_json::from_str::<Geodetic>(r#"{"lon_deg":180,"lat_deg":0,"height":3}"#).is_err());
+    assert!(serde_json::from_str::<Geodetic>(r#"{"lon_deg":0,"lat_deg":91,"height":3}"#).is_err());
+    assert!(serde_json::from_str::<Spherical>(r#"{"polar":91,"azimuth":0,"distance":3}"#).is_err());
+    assert!(
+        serde_json::from_str::<SphericalDirection<TestFrame>>(r#"{"polar":0,"azimuth":360}"#)
+            .is_err()
+    );
+
+    let cartesian = Position::<TestCenter, TestFrame, Meter>::new(1.0, 2.0, 3.0);
+    let cartesian_json = serde_json::to_value(cartesian).unwrap();
+    assert!(serde_json::from_value::<Spherical>(cartesian_json.clone()).is_err());
+    assert!(serde_json::from_value::<Geodetic>(cartesian_json).is_err());
+}
+
+#[test]
+fn geodetic_wire_roundtrip_preserves_small_canonical_angles() {
+    type Geodetic = affn::ellipsoidal::Position<TestCenter, TestFrame, Meter>;
+    let position = Geodetic::from_canonical(1e-18 * DEG, 2e-18 * DEG, -3.0 * M).unwrap();
+    let restored: Geodetic =
+        serde_json::from_value(serde_json::to_value(position).unwrap()).unwrap();
+    assert_eq!(restored.longitude(), position.longitude());
+    assert_eq!(restored.latitude(), position.latitude());
+    assert_eq!(restored.ellipsoidal_height(), position.ellipsoidal_height());
+}
+
+#[test]
+fn cartesian_vector_and_direction_decode_from_a_reader() {
+    type LengthVector = Vector<TestFrame, Meter>;
+    type Direction = CartesianDirection<TestFrame>;
+    let vector: LengthVector =
+        serde_json::from_reader(r#"{"xyz":[1,2,3],"extension":true}"#.as_bytes()).unwrap();
+    assert_eq!(vector, LengthVector::new(1.0, 2.0, 3.0));
+    let direction: Direction = serde_json::from_reader(r#"{"xyz":[1,0,0]}"#.as_bytes()).unwrap();
+    assert_eq!(direction.as_array(), [1.0, 0.0, 0.0]);
+    assert!(serde_json::from_reader::<_, Direction>(r#"{"xyz":[2,0,0]}"#.as_bytes()).is_err());
+    assert!(serde_json::from_reader::<_, LengthVector>(
+        r#"{"xyz":[1,2,3],"xyz":[4,5,6]}"#.as_bytes()
+    )
+    .is_err());
+}

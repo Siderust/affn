@@ -68,6 +68,19 @@ pub trait InterpolationAbscissa: sealed::Sealed + Copy {
     fn diagnostic_raw(self) -> f64;
 }
 
+fn normalize_offset(offset: f64, width: f64) -> Result<f64, InterpolationError> {
+    if !width.is_finite() || width <= 0.0 {
+        return Err(InterpolationError::InvalidSegmentWidth);
+    }
+    let fraction = offset / width;
+    if !(0.0..=1.0).contains(&fraction) {
+        return Err(InterpolationError::Numerical(
+            crate::NumericalError::OutOfRange,
+        ));
+    }
+    Ok(fraction)
+}
+
 impl InterpolationAbscissa for f64 {
     type Delta = f64;
 
@@ -78,7 +91,11 @@ impl InterpolationAbscissa for f64 {
 
     #[inline]
     fn cmp_abscissa(self, other: Self) -> Ordering {
-        self.total_cmp(&other)
+        if self == other {
+            Ordering::Equal
+        } else {
+            self.total_cmp(&other)
+        }
     }
 
     #[inline]
@@ -88,7 +105,7 @@ impl InterpolationAbscissa for f64 {
 
     #[inline]
     fn normalize_between(self, start: Self, end: Self) -> Result<f64, InterpolationError> {
-        Ok((self - start) / (end - start))
+        normalize_offset(self - start, end - start)
     }
 
     #[inline]
@@ -107,7 +124,7 @@ impl<U: Unit> InterpolationAbscissa for Quantity<U> {
 
     #[inline]
     fn cmp_abscissa(self, other: Self) -> Ordering {
-        self.value().total_cmp(&other.value())
+        self.value().cmp_abscissa(other.value())
     }
 
     #[inline]
@@ -119,7 +136,7 @@ impl<U: Unit> InterpolationAbscissa for Quantity<U> {
     fn normalize_between(self, start: Self, end: Self) -> Result<f64, InterpolationError> {
         let offset = self - start;
         let width = end - start;
-        Ok(offset.value() / width.value())
+        normalize_offset(offset.value(), width.value())
     }
 
     #[inline]

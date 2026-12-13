@@ -1,21 +1,9 @@
 # RFC: Unifying the `algebra` and `cartesian` Geometry Kernels
 
-- **RFC**: kernel-unification
-- **Status**: Draft
-- **Audit issue**: 7
-- **Todo**: `kernel-unify-design`
-- **Proposal**: 7A, phase 1 (design only — no source changes)
-- **Scope**: `affn` crate (kernels under `src/algebra.rs`, `src/cartesian/*`,
-  `src/planar/*`, `src/ops/*`)
-
----
-
-## Status
-
-Draft. This document captures the design intent and trade-offs for a
-single-kernel rewrite. No `src/` files are touched in this phase. Phases
-2 and 3 (implementation behind a feature flag, then migration) are out
-of scope for this RFC's deliverable but sketched at the end.
+**Historical proposal.** The shared component kernel shipped in #51. The
+current library architecture is described in the [README](../../README.md)
+and the [scalar algebra contract](../scalar-algebra.md). The sections below
+describe the original proposal and its design alternatives.
 
 ---
 

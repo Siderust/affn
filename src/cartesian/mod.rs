@@ -84,13 +84,9 @@
 //!
 //! ## Architecture
 //!
-//! All types share a common internal storage [`XYZ<T>`](xyz::XYZ) that implements
-//! component-wise operations once. The semantic types are thin wrappers with
-//! `PhantomData` markers for type safety. This provides:
-//!
-//! - **Zero-cost abstractions**: `#[repr(transparent)]` where applicable
-//! - **No code duplication**: Math is centralized in `XYZ<T>`
-//! - **Type safety**: Invalid operations are compile errors
+//! Cartesian types use the shared component arithmetic in [`crate::algebra`]
+//! through their [`XYZ`] storage. The typed facades distinguish points, free
+//! vectors and unit directions and carry frame and center information.
 
 // Internal shared storage (pub(crate) for use by ops module)
 pub(crate) mod xyz;
@@ -109,11 +105,11 @@ mod serde;
 // Public Re-exports
 // =============================================================================
 
-// Re-export XYZ for internal crate use
+// Low-level Cartesian components without geometry metadata
 pub use xyz::XYZ;
 
 pub use direction::Direction;
 pub use position::{CenterParamsMismatchError, Position};
 pub use vector::{Acceleration, Displacement, Force, Vector, Velocity};
 
-pub use line_of_sight::{line_of_sight, line_of_sight_with_distance, try_line_of_sight};
+pub use line_of_sight::{line_of_sight, line_of_sight_with_distance};

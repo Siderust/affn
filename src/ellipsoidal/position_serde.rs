@@ -1,7 +1,7 @@
 //! Serde implementations for Ellipsoidal Position.
 //!
 //! Serialised format: `{"lon_deg": …, "lat_deg": …, "height": …}` (plus optional
-//! `"center_params"` for non-ZST center parameters).  `lon_deg` and `lat_deg`
+//! `"center_params"` when center parameters are not `()`).  `lon_deg` and `lat_deg`
 //! carry explicit degree suffixes because the fields are always `Degrees`;
 //! `height` has no unit suffix because the length unit is generic (`Quantity<U>`).
 
@@ -91,7 +91,7 @@ where
                 let center_params =
                     crate::serde_utils::read_center_params::<_, M::Error>(center_params)?;
 
-                Position::new_with_params(center_params, lon, lat, height)
+                Position::from_canonical_with_params(center_params, lon, lat, height)
                     .map_err(serde::de::Error::custom)
             }
         }

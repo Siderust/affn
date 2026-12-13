@@ -100,12 +100,7 @@ where
                 let center_params =
                     crate::serde_utils::read_center_params::<_, M::Error>(center_params)?;
 
-                if distance.value() < 0.0 {
-                    return Err(serde::de::Error::custom(
-                        crate::NumericalError::InvalidCoordinates,
-                    ));
-                }
-                Position::new_with_params(center_params, polar, azimuth, distance)
+                Position::from_canonical_with_params(center_params, polar, azimuth, distance)
                     .map_err(serde::de::Error::custom)
             }
         }

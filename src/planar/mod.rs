@@ -142,7 +142,7 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     #[inline]
     pub fn normalize(&self) -> Result<Direction<F>, crate::NumericalError> {
-        Direction::try_new(self.x().value(), self.y().value())
+        Direction::new(self.x().value(), self.y().value())
     }
 }
 
@@ -346,14 +346,9 @@ forward_ref_binop! {
 }
 
 impl<F: ReferenceFrame> Direction<F> {
-    #[inline]
-    pub fn new(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
-        Self::try_new(x, y)
-    }
-
     /// Normalizes finite, nonzero components.
     #[inline]
-    pub fn try_new(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
+    pub fn new(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
         crate::numerical::normalize([x, y]).map(Self::from_unit_components)
     }
 
@@ -698,7 +693,7 @@ mod tests {
 
     #[test]
     fn direction_try_new_zero_returns_none() {
-        assert!(Direction::<TestFrame>::try_new(0.0, 0.0).is_err());
+        assert!(Direction::<TestFrame>::new(0.0, 0.0).is_err());
     }
 
     #[test]
