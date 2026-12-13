@@ -129,9 +129,7 @@ impl XYZ<f64> {
     /// Computes the cross product with another vector.
     #[inline]
     pub fn cross(&self, other: &Self) -> Self {
-        let [ax, ay, az] = self.0;
-        let [bx, by, bz] = other.0;
-        Self([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+        Self(crate::components::cross(self.0, other.0))
     }
 
     /// Returns the unit direction of any finite, nonzero vector.

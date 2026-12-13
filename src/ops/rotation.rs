@@ -747,7 +747,7 @@ mod tests {
                 "test"
             }
         }
-        let direction = crate::cartesian::Direction::<Frame>::try_new(1.0, 0.0, 0.0).unwrap();
+        let direction = crate::cartesian::Direction::<Frame>::new(1.0, 0.0, 0.0).unwrap();
         assert_eq!((rotation * direction).as_array(), [1.0, 0.0, 0.0]);
     }
 

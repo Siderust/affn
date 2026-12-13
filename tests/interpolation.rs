@@ -366,3 +366,54 @@ fn unsorted_abscissae_are_rejected() {
         InterpolationError::UnsortedAbscissa
     );
 }
+
+#[test]
+fn signed_zero_denotes_one_abscissa_for_scalar_and_quantity_tables() {
+    use affn::interpolation::InterpolationAbscissa;
+
+    assert!((-0.0_f64).cmp_abscissa(0.0).is_eq());
+    let node = |abscissa| HermiteNode {
+        abscissa,
+        value: TestKilometerPosition::new(1.0, 0.0, 0.0),
+        derivative: TestKilometerVelocity::new(0.0, 0.0, 0.0),
+    };
+    assert_eq!(
+        expect_table_error(CubicHermiteTable::new(vec![
+            node(Quantity::new(-0.0)),
+            node(Quantity::new(0.0)),
+        ])),
+        InterpolationError::DuplicateAbscissa
+    );
+    let table = CubicHermiteTable::new(vec![
+        node(Quantity::<Second>::new(0.0)),
+        node(Quantity::new(1.0)),
+    ])
+    .unwrap();
+    let result = table.evaluate(Quantity::new(-0.0)).unwrap();
+    assert_eq!(result.value, table.samples()[0].value);
+    assert_eq!(result.derivative, table.samples()[0].derivative);
+}
+
+#[test]
+fn interpolation_reports_width_and_output_overflow() {
+    let node = |abscissa, value| ScalarHermiteNode {
+        abscissa,
+        value,
+        derivative: 0.0,
+    };
+    assert_eq!(
+        expect_scalar_table_error(ScalarCubicHermiteTable::new(vec![
+            node(-f64::MAX, 0.0),
+            node(f64::MAX, 1.0),
+        ])),
+        InterpolationError::InvalidSegmentWidth
+    );
+
+    let table =
+        ScalarCubicHermiteTable::new(vec![node(0.0, -f64::MAX), node(1.0, f64::MAX)]).unwrap();
+    assert_eq!(table.evaluate(0.0).unwrap().value, -f64::MAX);
+    assert_eq!(
+        table.evaluate(0.5).unwrap_err(),
+        InterpolationError::Numerical(affn::NumericalError::OutOfRange)
+    );
+}

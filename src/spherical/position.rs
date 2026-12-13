@@ -195,7 +195,9 @@ where
         super::direction::Direction::new_unchecked(self.polar, self.azimuth)
     }
 
-    /// Converts to Cartesian position.
+    /// Converts to Cartesian coordinates in the same frame, center and unit.
+    /// Polar angle is latitude-like and azimuth is measured from +X toward +Y.
+    /// At zero radius the angles do not affect the Cartesian coordinates.
     pub fn to_cartesian(&self) -> Result<crate::cartesian::Position<C, F, U>, crate::NumericalError>
     where
         F: frames::ReferenceFrame,
@@ -224,7 +226,8 @@ where
         ))
     }
 
-    /// Constructs from finite Cartesian coordinates with a representable radius.
+    /// Converts finite Cartesian coordinates with a representable radius,
+    /// preserving frame, center parameters and unit.
     /// At the origin both angles are zero. On the polar axis, azimuth is zero.
     pub fn from_cartesian(
         cart: &crate::cartesian::Position<C, F, U>,

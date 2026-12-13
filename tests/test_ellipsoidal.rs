@@ -209,9 +209,9 @@ fn nonfinite_coordinates_are_rejected() {
 }
 
 #[test]
-fn try_new_succeeds_and_normalises() {
-    let p = Position::<LocalCenter, LocalFrame, Meter>::try_new(0.0 * DEG, 271.0 * DEG, 0.0 * M)
-        .unwrap();
+fn new_canonicalizes_latitude() {
+    let p =
+        Position::<LocalCenter, LocalFrame, Meter>::new(0.0 * DEG, 271.0 * DEG, 0.0 * M).unwrap();
     assert!((p.latitude().value() - (-89.0)).abs() < 1e-12);
 }
 

@@ -121,23 +121,9 @@ impl<F: ReferenceFrame> Direction<F> {
     /// ```
     #[inline]
     pub fn new(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
-        Self::try_new(x, y, z)
-    }
-
-    /// Attempts to create a direction, returning an error for zero or non-finite input.
-    #[inline]
-    pub fn try_new(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
         XYZ::new(x, y, z)
             .try_normalize()
             .map(Self::from_xyz_unchecked)
-    }
-
-    /// Creates a direction from components (alias for `new`).
-    ///
-    /// Provided for API symmetry with earlier versions.
-    #[inline]
-    pub fn normalize(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
-        Self::new(x, y, z)
     }
 
     /// Creates a direction from a `[f64; 3]` array, normalizing to unit length.
@@ -497,8 +483,8 @@ mod tests {
     }
 
     #[test]
-    fn test_direction_try_new_zero() {
-        assert!(Direction::<TestFrame>::try_new(0.0, 0.0, 0.0).is_err());
+    fn test_direction_rejects_zero() {
+        assert!(Direction::<TestFrame>::new(0.0, 0.0, 0.0).is_err());
     }
 
     #[test]
@@ -511,7 +497,7 @@ mod tests {
 
     #[test]
     fn test_direction_helpers_and_accessors() {
-        let dir = Direction::<TestFrame>::normalize(0.0, 3.0, 4.0).unwrap();
+        let dir = Direction::<TestFrame>::new(0.0, 3.0, 4.0).unwrap();
         let arr = dir.as_array();
         assert!((arr[0] - 0.0).abs() < 1e-12);
         assert!((arr[1] - 0.6).abs() < 1e-12);

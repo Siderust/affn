@@ -67,7 +67,7 @@ use qtty::{Real, Transcendental};
 #[path = "position_serde.rs"]
 mod position_serde;
 
-/// Error returned by [`Position::try_from_cartesian`] when the Bowring
+/// Error returned by [`Position::from_cartesian`] when the Bowring
 /// iteration fails to converge below the latitude residual threshold
 /// (`1e-14` rad) within the iteration cap.
 #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +263,34 @@ where
         ))
     }
 
+    /// Constructs a position with explicit center parameters, finite height,
+    /// longitude in `[-180°, 180°)` and latitude in `[-90°, 90°]`.
+    pub fn from_canonical_with_params(
+        center_params: C::Params,
+        lon: Degrees,
+        lat: Degrees,
+        height: Quantity<U>,
+    ) -> Result<Self, crate::NumericalError> {
+        Self::validate_coordinates(lon, lat, height)?;
+        Ok(Self::new_raw_with_params(center_params, lon, lat, height))
+    }
+
+    const fn validate_coordinates(
+        lon: Degrees,
+        lat: Degrees,
+        height: Quantity<U>,
+    ) -> Result<(), crate::NumericalError> {
+        let l = lon.value();
+        let p = lat.value();
+        if !l.is_finite() || !p.is_finite() || !height.value().is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        if l < -180.0 || l >= 180.0 || p < -90.0 || p > 90.0 {
+            return Err(crate::NumericalError::InvalidCoordinates);
+        }
+        Ok(())
+    }
+
     /// Returns a reference to the center parameters.
     #[inline]
     pub fn center_params(&self) -> &C::Params {
@@ -291,15 +319,10 @@ where
         lat: Degrees,
         height: Quantity<U>,
     ) -> Result<Self, crate::NumericalError> {
-        let l = lon.value();
-        let p = lat.value();
-        if !l.is_finite() || !p.is_finite() || !height.value().is_finite() {
-            return Err(crate::NumericalError::NonFiniteInput);
+        match Self::validate_coordinates(lon, lat, height) {
+            Ok(()) => Ok(Self::new_raw(lon, lat, height)),
+            Err(error) => Err(error),
         }
-        if l < -180.0 || l >= 180.0 || p < -90.0 || p > 90.0 {
-            return Err(crate::NumericalError::InvalidCoordinates);
-        }
-        Ok(Self::new_raw(lon, lat, height))
     }
 
     /// Normalising constructor for centers with `Params = ()`.
@@ -309,15 +332,6 @@ where
         height: Quantity<U>,
     ) -> Result<Self, crate::NumericalError> {
         Self::new_with_params((), lon, lat, height)
-    }
-
-    /// Constructs a position from finite longitude, latitude, and height.
-    pub fn try_new(
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
-    ) -> Result<Self, crate::NumericalError> {
-        Self::new(lon, lat, height)
     }
 
     /// The geodetic origin: (0°E, 0°N, 0 height-units).
@@ -420,11 +434,15 @@ where
     /// Constructs an ellipsoidal position from a Cartesian ECEF position using
     /// the ellipsoid of frame `F`.
     ///
-    /// Uses the iterative Bowring algorithm (typically 2–3 iterations for
-    /// sub-millimetre accuracy).
+    /// Uses Bowring's latitude initialization and fixed-point iteration.
+    /// The iteration must change latitude by less than `1e-14` rad within
+    /// five steps. The reconstructed Cartesian position must agree componentwise
+    /// within `1e-13 * max(a, |x|, |y|, |z|)` metres, where `a` is the
+    /// semi-major axis. Exact poles use zero longitude.
     ///
-    /// Uses the convergence and reconstruction contract of
-    /// [`try_from_cartesian`](Self::try_from_cartesian).
+    /// Supports oblate ellipsoids and spheres. The inverse excludes the closed
+    /// ball enclosing the evolute, of radius `a * e² / (1 - f)`, including
+    /// the origin. In this region a unique geodetic normal is not guaranteed.
     ///
     /// # Type Parameter
     ///
@@ -455,25 +473,6 @@ where
     /// }
     /// ```
     pub fn from_cartesian<SourceU: LengthUnit>(
-        pos: &crate::cartesian::Position<C, F, SourceU>,
-    ) -> Result<Self, GeodeticError>
-    where
-        C::Params: Clone,
-    {
-        Self::try_from_cartesian(pos)
-    }
-
-    /// Converts using Bowring's latitude initialization and fixed-point iteration.
-    ///
-    /// The iteration must change latitude by less than `1e-14` rad within
-    /// five steps. The reconstructed Cartesian position must agree componentwise
-    /// within `1e-13 * max(a, |x|, |y|, |z|)` metres, where `a` is the
-    /// semi-major axis. Exact poles use zero longitude.
-    ///
-    /// Supports oblate ellipsoids and spheres. The inverse excludes the closed
-    /// ball enclosing the evolute, of radius `a * e² / (1 - f)`, including
-    /// the origin. In this region a unique geodetic normal is not guaranteed.
-    pub fn try_from_cartesian<SourceU: LengthUnit>(
         pos: &crate::cartesian::Position<C, F, SourceU>,
     ) -> Result<Self, GeodeticError>
     where
@@ -700,9 +699,9 @@ mod tests {
     }
 
     #[test]
-    fn try_new_is_infallible() {
-        let p = Position::<TestCenter, TestFrame, Meter>::try_new(0.0 * DEG, 271.0 * DEG, 0.0 * M)
-            .unwrap();
+    fn new_folds_pole_crossing() {
+        let p =
+            Position::<TestCenter, TestFrame, Meter>::new(0.0 * DEG, 271.0 * DEG, 0.0 * M).unwrap();
         assert_eq!(p.lat, -89.0 * DEG);
     }
 
@@ -731,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn try_from_cartesian_round_trip_converges() {
+    fn from_cartesian_round_trip_converges() {
         let original = Position::<TestCenter, TestEllipsoidFrame, Meter>::new(
             -17.89 * DEG,
             28.76 * DEG,
@@ -739,7 +738,7 @@ mod tests {
         )
         .unwrap();
         let cart = original.to_cartesian::<Meter>().unwrap();
-        let back = Position::<TestCenter, TestEllipsoidFrame, Meter>::try_from_cartesian(&cart)
+        let back = Position::<TestCenter, TestEllipsoidFrame, Meter>::from_cartesian(&cart)
             .expect("Bowring iteration should converge for a well-defined point");
 
         // Sub-microarcsecond agreement on lon/lat (1 µas ≈ 2.78e-10 deg).

@@ -126,23 +126,6 @@ where
     Ok((displacement.normalize()?, Quantity::new(distance)))
 }
 
-/// Computes line of sight, returning an error for an invalid displacement.
-///
-/// This is equivalent to [`line_of_sight`].
-#[inline]
-pub fn try_line_of_sight<C, F, U>(
-    observer: &Position<C, F, U>,
-    target: &Position<C, F, U>,
-) -> Result<Direction<F>, crate::NumericalError>
-where
-    C: ReferenceCenter<Params = ()>,
-    F: ReferenceFrame,
-    U: LengthUnit,
-{
-    let displacement: Displacement<F, U> = target - observer;
-    displacement.normalize()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,9 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn test_try_line_of_sight_same_position() {
+    fn test_line_of_sight_same_position() {
         let pos = TestPos::new(1.0, 2.0, 3.0);
-        assert!(try_line_of_sight(&pos, &pos).is_err());
+        assert!(line_of_sight(&pos, &pos).is_err());
     }
 
     #[test]
