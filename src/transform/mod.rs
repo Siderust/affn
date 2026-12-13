@@ -81,15 +81,15 @@
 //! // Center-only: FrameA stays FrameA; CenterA → CenterB.
 //! let center_tf =
 //!     Transform::<CenterA, FrameA, CenterB, FrameA, Translation3<Meter>>::new(
-//!         Translation3::new(1.0, 0.0, 0.0),
+//!         Translation3::new(1.0, 0.0, 0.0).unwrap(),
 //!     );
 //!
 //! let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
-//! let after_frame: Position<CenterA, FrameB, Meter> = frame_tf.apply(pos);
+//! let after_frame: Position<CenterA, FrameB, Meter> = frame_tf.apply(pos).unwrap();
 //! assert!((after_frame.x().value()).abs() < 1e-12);
 //! assert!((after_frame.y().value() - 1.0).abs() < 1e-12);
 //!
-//! let after_center: Position<CenterB, FrameA, Meter> = center_tf.apply(pos);
+//! let after_center: Position<CenterB, FrameA, Meter> = center_tf.apply(pos).unwrap();
 //! assert!((after_center.x().value() - 2.0).abs() < 1e-12);
 //! ```
 //!
@@ -157,7 +157,7 @@
 //!
 //! let _ = Transform::<A, F1, B, F2, Translation3<Meter>>::new(Translation3::new(
 //!     0.0, 0.0, 0.0,
-//! ));
+//! ).unwrap());
 //! ```
 //!
 //! Non-[`AffineCenter`] types cannot be used in center-changing transforms:
@@ -178,7 +178,7 @@
 //!
 //! let _ = Transform::<A, F, NonAffine, F, Translation3<Meter>>::new(Translation3::new(
 //!     0.0, 0.0, 0.0,
-//! ));
+//! ).unwrap());
 //! ```
 //!
 //! Incompatible composition fails to compile:
@@ -281,15 +281,63 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
 
     /// Changes the basis of a free vector, preserving its physical unit.
     /// Moving-frame coordinate derivatives require additional kinematic terms.
-    #[must_use]
-    pub fn apply_vector<U: Unit>(self, vector: Vector<From, U>) -> Vector<To, U> {
-        (self.rotation * vector).relabel_frame_unchecked()
+    pub fn apply_vector<U: Unit>(
+        self,
+        vector: Vector<From, U>,
+    ) -> Result<Vector<To, U>, crate::NumericalError> {
+        Ok(Vector::from_array(
+            self.apply_components(*vector.as_array())?,
+        ))
+    }
+
+    #[inline]
+    fn apply_components<U: Unit>(
+        &self,
+        components: [qtty::Quantity<U>; 3],
+    ) -> Result<[qtty::Quantity<U>; 3], crate::NumericalError> {
+        crate::numerical::checked_apply(components.map(qtty::Quantity::value), |input| {
+            self.rotation.apply_array(input)
+        })
+        .map(|values| values.map(qtty::Quantity::new))
     }
 
     /// Changes the basis of a unit direction.
     #[must_use]
     pub fn apply_direction(self, direction: Direction<From>) -> Direction<To> {
         (self.rotation * direction).relabel_frame_unchecked()
+    }
+
+    /// Applies `R M Rᵀ` to a matrix expressed in the source basis.
+    #[must_use]
+    pub fn apply_matrix(
+        self,
+        matrix: &crate::matrix3::FrameMatrix3<From>,
+    ) -> crate::matrix3::FrameMatrix3<To> {
+        crate::matrix3::FrameMatrix3::from_array(*self.rotation.as_matrix())
+            .congruence(matrix)
+            .relabel_frame_unchecked()
+    }
+
+    /// Applies covariance congruence and preserves symmetry.
+    ///
+    /// ```compile_fail
+    /// use affn::{matrix3::SymmetricFrameMatrix3, transform::BasisChange, DeriveReferenceFrame, Rotation3};
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Source;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Destination;
+    /// let basis = BasisChange::<Source, Destination>::new(Rotation3::IDENTITY);
+    /// let covariance = SymmetricFrameMatrix3::<Destination>::from_diagonal([1.0; 3]);
+    /// let _ = basis.apply_covariance(&covariance);
+    /// ```
+    #[must_use]
+    pub fn apply_covariance(
+        self,
+        covariance: &crate::matrix3::SymmetricFrameMatrix3<From>,
+    ) -> crate::matrix3::SymmetricFrameMatrix3<To> {
+        crate::matrix3::FrameMatrix3::from_array(*self.rotation.as_matrix())
+            .congruence_symmetric(covariance)
+            .relabel_frame_unchecked()
     }
 
     /// Exchanges the source and destination bases.
@@ -326,6 +374,39 @@ pub type CenterTransform<FromCenter, ToCenter, F, U> =
 pub type RigidTransform<FromCenter, FromFrame, ToCenter, ToFrame, U> =
     Transform<FromCenter, FromFrame, ToCenter, ToFrame, Isometry3<U>>;
 
+/// Failure when evaluating or composing a reference transform with bound centers.
+#[derive(Debug)]
+pub enum TransformError {
+    /// The point or intermediate transform uses a different center identity.
+    CenterMismatch(CenterParamsMismatchError),
+    /// The numeric input or result lies outside the supported domain.
+    Numerical(crate::NumericalError),
+}
+
+impl core::fmt::Display for TransformError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::CenterMismatch(error) => error.fmt(formatter),
+            Self::Numerical(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl core::error::Error for TransformError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::CenterMismatch(error) => Some(error),
+            Self::Numerical(error) => Some(error),
+        }
+    }
+}
+
+impl From<crate::NumericalError> for TransformError {
+    fn from(error: crate::NumericalError) -> Self {
+        Self::Numerical(error)
+    }
+}
+
 /// A rigid reference map bound to specific runtime center identities.
 #[derive(Debug, Clone)]
 pub struct BoundRigidTransform<C1, F1, C2, F2, U>
@@ -361,18 +442,15 @@ where
     }
 
     /// Maps a point whose center parameters equal the bound source identity.
-    pub fn apply(
-        &self,
-        pos: Position<C1, F1, U>,
-    ) -> Result<Position<C2, F2, U>, CenterParamsMismatchError> {
+    pub fn apply(&self, pos: Position<C1, F1, U>) -> Result<Position<C2, F2, U>, TransformError> {
         if pos.center_params() != &self.source {
-            return Err(CenterParamsMismatchError {
+            return Err(TransformError::CenterMismatch(CenterParamsMismatchError {
                 operation: "BoundRigidTransform::apply",
-            });
+            }));
         }
         Ok(Position::from_array(
             self.destination.clone(),
-            self.map.op * *pos.as_array(),
+            (self.map.op * *pos.as_array())?,
         ))
     }
 
@@ -380,29 +458,32 @@ where
     pub fn then<C3: AffineCenter, F3: ReferenceFrame>(
         self,
         next: BoundRigidTransform<C2, F2, C3, F3, U>,
-    ) -> Result<BoundRigidTransform<C1, F1, C3, F3, U>, CenterParamsMismatchError> {
+    ) -> Result<BoundRigidTransform<C1, F1, C3, F3, U>, TransformError> {
         if self.destination != next.source {
-            return Err(CenterParamsMismatchError {
+            return Err(TransformError::CenterMismatch(CenterParamsMismatchError {
                 operation: "BoundRigidTransform::then",
-            });
+            }));
         }
         Ok(BoundRigidTransform::new(
             self.source,
             next.destination,
-            next.map.op * self.map.op,
+            (next.map.op * self.map.op)?,
         ))
     }
 
     /// Reverses the map and exchanges the bound center identities.
-    #[must_use]
-    pub fn inverse(self) -> BoundRigidTransform<C2, F2, C1, F1, U> {
-        BoundRigidTransform::new(self.destination, self.source, self.map.op.inverse())
+    pub fn inverse(self) -> Result<BoundRigidTransform<C2, F2, C1, F1, U>, crate::NumericalError> {
+        Ok(BoundRigidTransform::new(
+            self.destination,
+            self.source,
+            self.map.op.inverse()?,
+        ))
     }
 
     /// Extracts the basis change for free vectors and directions.
     #[must_use]
     pub const fn basis_change(&self) -> BasisChange<F1, F2> {
-        BasisChange::new(self.map.op.rotation)
+        BasisChange::new(self.map.op.rotation())
     }
 }
 
@@ -443,15 +524,17 @@ impl<FromCenter, FromFrame, ToCenter, ToFrame, Op>
     /// `result = next * previous` (apply previous, then next). Mixed
     /// rotation/translation pairs promote to [`Isometry3`].
     #[inline]
-    #[must_use]
     pub fn then<NextCenter, NextFrame, NextOp>(
         self,
         next: Transform<ToCenter, ToFrame, NextCenter, NextFrame, NextOp>,
-    ) -> Transform<FromCenter, FromFrame, NextCenter, NextFrame, NextOp::Output>
+    ) -> Result<
+        Transform<FromCenter, FromFrame, NextCenter, NextFrame, NextOp::Output>,
+        crate::NumericalError,
+    >
     where
         NextOp: ComposeAfter<Op>,
     {
-        Transform::from_op_unchecked(next.op.after(self.op))
+        Ok(Transform::from_op_unchecked(next.op.after(self.op)?))
     }
 }
 
@@ -531,12 +614,18 @@ where
     ///
     /// Center parameters are preserved. The result is tagged with `F2`.
     #[inline]
-    #[must_use]
-    pub fn apply<U: LengthUnit>(self, pos: Position<C, F1, U>) -> Position<C, F2, U>
+    pub fn apply<U: LengthUnit>(
+        self,
+        pos: Position<C, F1, U>,
+    ) -> Result<Position<C, F2, U>, crate::NumericalError>
     where
         C::Params: Clone,
     {
-        Position::from_array(pos.center_params().clone(), self.op * *pos.as_array())
+        let coordinates = self.basis_change().apply_components(*pos.as_array())?;
+        Ok(Position::from_array(
+            pos.center_params().clone(),
+            coordinates,
+        ))
     }
 
     /// Extracts the typed linear map of this transform.
@@ -546,8 +635,10 @@ where
     }
 
     /// Changes the basis of a free vector.
-    #[must_use]
-    pub fn apply_vector<U: Unit>(self, vector: Vector<F1, U>) -> Vector<F2, U> {
+    pub fn apply_vector<U: Unit>(
+        self,
+        vector: Vector<F1, U>,
+    ) -> Result<Vector<F2, U>, crate::NumericalError> {
         self.basis_change().apply_vector(vector)
     }
 
@@ -573,7 +664,7 @@ where
     F2: ReferenceFrame,
     U: LengthUnit,
 {
-    type Output = Position<C, F2, U>;
+    type Output = Result<Position<C, F2, U>, crate::NumericalError>;
 
     #[inline]
     fn mul(self, rhs: Position<C, F1, U>) -> Self::Output {
@@ -597,9 +688,11 @@ where
     /// Restricted to centers with `Params = ()` so destination parameters are
     /// never manufactured or discarded. See the [module docs](self).
     #[inline]
-    #[must_use]
-    pub fn apply(self, pos: Position<C1, F, U>) -> Position<C2, F, U> {
-        Position::from_array((), self.op * *pos.as_array())
+    pub fn apply(
+        self,
+        pos: Position<C1, F, U>,
+    ) -> Result<Position<C2, F, U>, crate::NumericalError> {
+        Ok(Position::from_array((), (self.op * *pos.as_array())?))
     }
 
     /// Returns the inverse center transform (`C2 → C1`, same frame).
@@ -617,7 +710,7 @@ where
     F: ReferenceFrame,
     U: LengthUnit,
 {
-    type Output = Position<C2, F, U>;
+    type Output = Result<Position<C2, F, U>, crate::NumericalError>;
 
     #[inline]
     fn mul(self, rhs: Position<C1, F, U>) -> Self::Output {
@@ -641,20 +734,24 @@ where
     ///
     /// Restricted to centers with `Params = ()`. See the [module docs](self).
     #[inline]
-    #[must_use]
-    pub fn apply(self, pos: Position<C1, F1, U>) -> Position<C2, F2, U> {
-        Position::from_array((), self.op * *pos.as_array())
+    pub fn apply(
+        self,
+        pos: Position<C1, F1, U>,
+    ) -> Result<Position<C2, F2, U>, crate::NumericalError> {
+        Ok(Position::from_array((), (self.op * *pos.as_array())?))
     }
 
     /// Extracts the basis change independently of the origin shift.
     #[must_use]
     pub const fn basis_change(&self) -> BasisChange<F1, F2> {
-        BasisChange::new(self.op.rotation)
+        BasisChange::new(self.op.rotation())
     }
 
     /// Changes the basis of a free vector. The origin shift has no effect.
-    #[must_use]
-    pub fn apply_vector<V: Unit>(self, vector: Vector<F1, V>) -> Vector<F2, V> {
+    pub fn apply_vector<V: Unit>(
+        self,
+        vector: Vector<F1, V>,
+    ) -> Result<Vector<F2, V>, crate::NumericalError> {
         self.basis_change().apply_vector(vector)
     }
 
@@ -666,9 +763,8 @@ where
 
     /// Returns the inverse rigid transform.
     #[inline]
-    #[must_use]
-    pub fn inverse(self) -> Transform<C2, F2, C1, F1, Isometry3<U>> {
-        Transform::<C2, F2, C1, F1, Isometry3<U>>::from_op_unchecked(self.op.inverse())
+    pub fn inverse(self) -> Result<Transform<C2, F2, C1, F1, Isometry3<U>>, crate::NumericalError> {
+        Ok(Transform::from_op_unchecked(self.op.inverse()?))
     }
 }
 
@@ -680,7 +776,7 @@ where
     F2: ReferenceFrame,
     U: LengthUnit,
 {
-    type Output = Position<C2, F2, U>;
+    type Output = Result<Position<C2, F2, U>, crate::NumericalError>;
 
     #[inline]
     fn mul(self, rhs: Position<C1, F1, U>) -> Self::Output {
@@ -775,7 +871,7 @@ mod tests {
         let tf: FrameTransform<CenterA, FrameA, FrameB> =
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
-        let out = tf.apply(pos);
+        let out = tf.apply(pos).unwrap();
         assert_xyz_eq(&out, 0.0, 1.0, 0.0);
     }
 
@@ -790,7 +886,7 @@ mod tests {
         // Destination axes are actively turned +90 degrees. Their passive
         // coordinate map is the transpose of that rotation.
         let map = FrameTransform::<CenterA, FrameA, FrameB>::new(turn.inverse());
-        let passive: Vector<FrameB, Meter> = map.apply_vector(vector);
+        let passive: Vector<FrameB, Meter> = map.apply_vector(vector).unwrap();
         assert!(passive.x().value().abs() < EPSILON);
         assert!((passive.y().value() + 1.0).abs() < EPSILON);
     }
@@ -798,21 +894,21 @@ mod tests {
     #[test]
     fn center_only_transform() {
         let tf: CenterTransform<CenterA, CenterB, FrameA, Meter> =
-            make_trans(Translation3::new(1.0, 2.0, 3.0));
+            make_trans(Translation3::new(1.0, 2.0, 3.0).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(10.0, 20.0, 30.0);
-        let out = tf.apply(pos);
+        let out = tf.apply(pos).unwrap();
         assert_xyz_eq(&out, 11.0, 22.0, 33.0);
     }
 
     #[test]
     fn combined_center_and_frame_transform() {
         let rot = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
-        let trans = Translation3::<Meter>::new(10.0, 0.0, 0.0);
+        let trans = Translation3::<Meter>::new(10.0, 0.0, 0.0).unwrap();
         let tf: RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter> =
             make_iso(Isometry3::new(rot, trans));
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
         // R*(1,0,0)=(0,1,0), then +t → (10,1,0)
-        let out = tf.apply(pos);
+        let out = tf.apply(pos).unwrap();
         assert_xyz_eq(&out, 10.0, 1.0, 0.0);
     }
 
@@ -822,11 +918,11 @@ mod tests {
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let bc: FrameTransform<CenterA, FrameB, FrameC> =
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
-        let ac = ab.then(bc);
+        let ac = ab.then(bc).unwrap();
 
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
-        let sequential = bc.apply(ab.apply(pos));
-        let composed = ac.apply(pos);
+        let sequential = bc.apply(ab.apply(pos).unwrap()).unwrap();
+        let composed = ac.apply(pos).unwrap();
         assert_xyz_eq(&sequential, -1.0, 0.0, 0.0);
         assert_xyz_eq(&composed, -1.0, 0.0, 0.0);
     }
@@ -834,14 +930,14 @@ mod tests {
     #[test]
     fn translation_composition() {
         let ab: CenterTransform<CenterA, CenterB, FrameA, Meter> =
-            make_trans(Translation3::new(1.0, 0.0, 0.0));
+            make_trans(Translation3::new(1.0, 0.0, 0.0).unwrap());
         let bc: CenterTransform<CenterB, CenterC, FrameA, Meter> =
-            make_trans(Translation3::new(0.0, 2.0, 0.0));
-        let ac = ab.then(bc);
+            make_trans(Translation3::new(0.0, 2.0, 0.0).unwrap());
+        let ac = ab.then(bc).unwrap();
 
         let pos = Position::<CenterA, FrameA, Meter>::new(0.0, 0.0, 0.0);
-        let sequential = bc.apply(ab.apply(pos));
-        let composed = ac.apply(pos);
+        let sequential = bc.apply(ab.apply(pos).unwrap()).unwrap();
+        let composed = ac.apply(pos).unwrap();
         assert_xyz_eq(&sequential, 1.0, 2.0, 0.0);
         assert_xyz_eq(&composed, 1.0, 2.0, 0.0);
     }
@@ -852,12 +948,12 @@ mod tests {
         let rot: FrameTransform<CenterA, FrameA, FrameB> =
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let trans: CenterTransform<CenterA, CenterB, FrameB, Meter> =
-            make_trans(Translation3::new(10.0, 0.0, 0.0));
-        let composed = rot.then(trans);
+            make_trans(Translation3::new(10.0, 0.0, 0.0).unwrap());
+        let composed = rot.then(trans).unwrap();
 
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
-        let sequential = trans.apply(rot.apply(pos));
-        let via_composed = composed.apply(pos);
+        let sequential = trans.apply(rot.apply(pos).unwrap()).unwrap();
+        let via_composed = composed.apply(pos).unwrap();
         assert_xyz_eq(&sequential, 10.0, 1.0, 0.0);
         assert_xyz_eq(&via_composed, 10.0, 1.0, 0.0);
     }
@@ -866,15 +962,15 @@ mod tests {
     fn translation_then_rotation_composition() {
         // Apply translation (center A→B in frame A), then rotation (frame A→B).
         let trans: CenterTransform<CenterA, CenterB, FrameA, Meter> =
-            make_trans(Translation3::new(1.0, 0.0, 0.0));
+            make_trans(Translation3::new(1.0, 0.0, 0.0).unwrap());
         let rot: FrameTransform<CenterB, FrameA, FrameB> =
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
-        let composed = trans.then(rot);
+        let composed = trans.then(rot).unwrap();
 
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
         // sequential: translate (1,0,0)+(1,0,0)=(2,0,0), rotate → (0,2,0)
-        let sequential = rot.apply(trans.apply(pos));
-        let via_composed = composed.apply(pos);
+        let sequential = rot.apply(trans.apply(pos).unwrap()).unwrap();
+        let via_composed = composed.apply(pos).unwrap();
         assert_xyz_eq(&sequential, 0.0, 2.0, 0.0);
         assert_xyz_eq(&via_composed, 0.0, 2.0, 0.0);
     }
@@ -883,17 +979,17 @@ mod tests {
     fn isometry_composition() {
         let ab: RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter> = make_iso(Isometry3::new(
             Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
-            Translation3::new(1.0, 0.0, 0.0),
+            Translation3::new(1.0, 0.0, 0.0).unwrap(),
         ));
         let bc: RigidTransform<CenterB, FrameB, CenterC, FrameC, Meter> = make_iso(Isometry3::new(
             Rotation3::rx(Radians::new(FRAC_PI_2)).unwrap(),
-            Translation3::new(0.0, 1.0, 0.0),
+            Translation3::new(0.0, 1.0, 0.0).unwrap(),
         ));
-        let ac = ab.then(bc);
+        let ac = ab.then(bc).unwrap();
 
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 2.0, 3.0);
-        let sequential = bc.apply(ab.apply(pos));
-        let composed = ac.apply(pos);
+        let sequential = bc.apply(ab.apply(pos).unwrap()).unwrap();
+        let composed = ac.apply(pos).unwrap();
         assert!((sequential.x().value() - composed.x().value()).abs() < EPSILON);
         assert!((sequential.y().value() - composed.y().value()).abs() < EPSILON);
         assert!((sequential.z().value() - composed.z().value()).abs() < EPSILON);
@@ -904,14 +1000,14 @@ mod tests {
         let r1: FrameTransform<CenterA, FrameA, FrameB> =
             make_rot(Rotation3::ry(Radians::new(0.3)).unwrap());
         let t: CenterTransform<CenterA, CenterB, FrameB, Meter> =
-            make_trans(Translation3::new(0.5, -1.0, 2.0));
+            make_trans(Translation3::new(0.5, -1.0, 2.0).unwrap());
         let r2: FrameTransform<CenterB, FrameB, FrameC> =
             make_rot(Rotation3::rx(Radians::new(-0.7)).unwrap());
 
-        let composed = r1.then(t).then(r2);
+        let composed = r1.then(t).unwrap().then(r2).unwrap();
         let pos = Position::<CenterA, FrameA, Meter>::new(1.25, -0.5, 3.0);
-        let sequential = r2.apply(t.apply(r1.apply(pos)));
-        let via_composed = composed.apply(pos);
+        let sequential = r2.apply(t.apply(r1.apply(pos).unwrap()).unwrap()).unwrap();
+        let via_composed = composed.apply(pos).unwrap();
         assert!((sequential.x().value() - via_composed.x().value()).abs() < EPSILON);
         assert!((sequential.y().value() - via_composed.y().value()).abs() < EPSILON);
         assert!((sequential.z().value() - via_composed.z().value()).abs() < EPSILON);
@@ -924,7 +1020,7 @@ mod tests {
             Position::<ParamCenter, FrameA, Meter>::new_with_params(site.clone(), 1.0, 0.0, 0.0);
         let tf: FrameTransform<ParamCenter, FrameA, FrameB> =
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
-        let out = tf.apply(pos);
+        let out = tf.apply(pos).unwrap();
         assert_eq!(out.center_params(), &site);
         assert_xyz_eq(&out, 0.0, 1.0, 0.0);
     }
@@ -932,9 +1028,9 @@ mod tests {
     #[test]
     fn units_are_compile_time_checked_and_preserved() {
         let tf: CenterTransform<CenterA, CenterB, FrameA, Kilometer> =
-            make_trans(Translation3::new(1.5, 0.0, 0.0));
+            make_trans(Translation3::new(1.5, 0.0, 0.0).unwrap());
         let pos = Position::<CenterA, FrameA, Kilometer>::new(2.0, 0.0, 0.0);
-        let out = tf.apply(pos);
+        let out = tf.apply(pos).unwrap();
         assert_xyz_eq(&out, 3.5, 0.0, 0.0);
         // to_unit still works on the result
         let meters: Position<CenterB, FrameA, Meter> = out.to_unit();
@@ -946,8 +1042,8 @@ mod tests {
         let tf: FrameTransform<CenterA, FrameA, FrameB> =
             make_rot(Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(0.0, 1.0, 0.0);
-        let via_apply = tf.apply(pos);
-        let via_mul = tf * pos;
+        let via_apply = tf.apply(pos).unwrap();
+        let via_mul = (tf * pos).unwrap();
         assert_xyz_eq(&via_apply, -1.0, 0.0, 0.0);
         assert_xyz_eq(&via_mul, -1.0, 0.0, 0.0);
     }
@@ -957,16 +1053,16 @@ mod tests {
         let tf: FrameTransform<CenterA, FrameA, FrameB> =
             make_rot(Rotation3::rz(Radians::new(0.42)).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 2.0, 3.0);
-        let roundtrip = tf.inverse().apply(tf.apply(pos));
+        let roundtrip = tf.inverse().apply(tf.apply(pos).unwrap()).unwrap();
         assert_xyz_eq(&roundtrip, 1.0, 2.0, 3.0);
     }
 
     #[test]
     fn inverse_roundtrip_center() {
         let tf: CenterTransform<CenterA, CenterB, FrameA, Meter> =
-            make_trans(Translation3::new(1.0, 2.0, 3.0));
+            make_trans(Translation3::new(1.0, 2.0, 3.0).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(4.0, 5.0, 6.0);
-        let roundtrip = tf.inverse().apply(tf.apply(pos));
+        let roundtrip = tf.inverse().apply(tf.apply(pos).unwrap()).unwrap();
         assert_xyz_eq(&roundtrip, 4.0, 5.0, 6.0);
     }
 
@@ -974,10 +1070,10 @@ mod tests {
     fn inverse_roundtrip_rigid() {
         let tf: RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter> = make_iso(Isometry3::new(
             Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
-            Translation3::new(0.0, 1.0, 0.0),
+            Translation3::new(0.0, 1.0, 0.0).unwrap(),
         ));
         let pos = Position::<CenterA, FrameA, Meter>::new(1.0, 0.0, 0.0);
-        let roundtrip = tf.inverse().apply(tf.apply(pos));
+        let roundtrip = tf.inverse().unwrap().apply(tf.apply(pos).unwrap()).unwrap();
         assert_xyz_eq(&roundtrip, 1.0, 0.0, 0.0);
     }
 
@@ -1020,8 +1116,8 @@ mod tests {
         // Documented via rustdoc compile_fail; this test only checks the happy path
         // still distinguishes centers at the type level by requiring an explicit tag.
         let tf: CenterTransform<CenterA, CenterB, FrameA, Meter> =
-            make_trans(Translation3::new(1.0, 0.0, 0.0));
+            make_trans(Translation3::new(1.0, 0.0, 0.0).unwrap());
         let pos = Position::<CenterA, FrameA, Meter>::new(0.0, 0.0, 0.0);
-        let _: Position<CenterB, FrameA, Meter> = tf.apply(pos);
+        let _: Position<CenterB, FrameA, Meter> = tf.apply(pos).unwrap();
     }
 }

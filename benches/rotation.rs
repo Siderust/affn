@@ -236,13 +236,84 @@ fn bench_typed_rotation(c: &mut Criterion) {
         b.iter(|| black_box(basis).apply_direction(black_box(dir)))
     });
     group.bench_function("passive_vector", |b| {
-        b.iter(|| black_box(frame).apply_vector(black_box(vector)))
+        b.iter(|| black_box(frame).apply_vector(black_box(vector)).unwrap())
     });
     group.bench_function("passive_point", |b| {
-        b.iter(|| black_box(frame).apply(black_box(point)))
+        b.iter(|| black_box(frame).apply(black_box(point)).unwrap())
     });
     group.finish();
 }
 
-criterion_group!(benches, bench_rotation_ops, bench_typed_rotation);
+fn bench_checked_geometry(c: &mut Criterion) {
+    use affn::cartesian::{Direction, Position};
+    use affn::matrix3::{FrameMatrix3, SymmetricFrameMatrix3};
+    use affn::ops::{Isometry3, Translation3};
+    use affn::transform::{BasisChange, RigidTransform};
+    use affn::{DeriveReferenceCenter, DeriveReferenceFrame};
+    use qtty::{units::Meter, M};
+
+    #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    struct From;
+    #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    struct To;
+    #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    struct Origin;
+    #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    struct Target;
+
+    let rotation = Rotation3::rz(Radians::new(0.35)).unwrap();
+    let translation = Translation3::<Meter>::new(10.0, -20.0, 3.0).unwrap();
+    let rigid = Isometry3::new(rotation, translation);
+    let inverse = rigid.inverse().unwrap();
+    let transform = RigidTransform::<Origin, From, Target, To, Meter>::new(rigid);
+    let basis = BasisChange::<From, To>::new(rotation);
+    let direction = Direction::<From>::new(1e-9, -1e-9, 1.0).unwrap();
+    let point = Position::<Origin, From, Meter>::new(1.0, 2.0, 3.0);
+    let covariance = SymmetricFrameMatrix3::<From>::from_upper([
+        [4.0, 1.0, 0.2],
+        [0.0, 9.0, 0.4],
+        [0.0, 0.0, 16.0],
+    ]);
+    let matrix = FrameMatrix3::<From>::from_array(*covariance.as_array());
+
+    let mut group = c.benchmark_group("checked_geometry");
+    group.bench_function("translation", |b| {
+        b.iter(|| {
+            Translation3::<Meter>::new(black_box(10.0), black_box(-20.0), black_box(3.0)).unwrap()
+        })
+    });
+    group.bench_function("rigid_compose", |b| {
+        b.iter(|| black_box(rigid).compose(&black_box(inverse)).unwrap())
+    });
+    group.bench_function("rigid_inverse", |b| {
+        b.iter(|| black_box(rigid).inverse().unwrap())
+    });
+    group.bench_function("rigid_point", |b| {
+        b.iter(|| black_box(transform).apply(black_box(point)).unwrap())
+    });
+    group.bench_function("matrix", |b| {
+        b.iter(|| black_box(basis).apply_matrix(black_box(&matrix)))
+    });
+    group.bench_function("covariance", |b| {
+        b.iter(|| black_box(basis).apply_covariance(black_box(&covariance)))
+    });
+    group.bench_function("radial_point", |b| {
+        b.iter(|| {
+            black_box(direction)
+                .position::<Origin, Meter>(black_box(10.0 * M))
+                .unwrap()
+        })
+    });
+    group.bench_function("near_pole_direction", |b| {
+        b.iter(|| black_box(direction).to_spherical())
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_rotation_ops,
+    bench_typed_rotation,
+    bench_checked_geometry
+);
 criterion_main!(benches);

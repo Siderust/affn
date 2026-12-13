@@ -402,6 +402,29 @@ impl<F: ReferenceFrame> Direction<F> {
             Quantity::new(magnitude.value() * self.y()),
         )
     }
+
+    /// Constructs a point at a finite, nonnegative radius along the direction.
+    /// Zero radius returns the center.
+    pub fn position<C: ReferenceCenter<Params = ()>, U: LengthUnit>(
+        &self,
+        radius: Quantity<U>,
+    ) -> Result<Position<C, F, U>, crate::NumericalError> {
+        self.position_with_params((), radius)
+    }
+
+    /// Constructs a radial point with explicit center parameters.
+    pub fn position_with_params<C: ReferenceCenter, U: LengthUnit>(
+        &self,
+        center_params: C::Params,
+        radius: Quantity<U>,
+    ) -> Result<Position<C, F, U>, crate::NumericalError> {
+        crate::numerical::validate_radius(radius.value())?;
+        let [x, y] = self.scale(radius).components();
+        if !x.value().is_finite() || !y.value().is_finite() {
+            return Err(crate::NumericalError::OutOfRange);
+        }
+        Ok(Position::new_with_params(center_params, x, y))
+    }
 }
 
 impl<F: ReferenceFrame, U: Unit> Mul<Vector<F, U>> for Rotation2 {
@@ -465,16 +488,16 @@ where
     U: LengthUnit,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Result<Position<C, F, U>, crate::NumericalError>;
 
     #[inline]
     fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
-        let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()]);
-        Position::new_with_params(
+        let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()])?;
+        Ok(Position::new_with_params(
             rhs.center_params.clone(),
             Quantity::new(x),
             Quantity::new(y),
-        )
+        ))
     }
 }
 
@@ -495,16 +518,16 @@ where
     U: LengthUnit,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Result<Position<C, F, U>, crate::NumericalError>;
 
     #[inline]
     fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
-        let [x, y] = self.apply_point([rhs.x().value(), rhs.y().value()]);
-        Position::new_with_params(
+        let [x, y] = self.apply_point([rhs.x().value(), rhs.y().value()])?;
+        Ok(Position::new_with_params(
             rhs.center_params.clone(),
             Quantity::new(x),
             Quantity::new(y),
-        )
+        ))
     }
 }
 
@@ -553,9 +576,9 @@ mod tests {
 
         let iso = Isometry2::new(
             Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap(),
-            Translation2::<Meter>::new(1.0, 2.0),
+            Translation2::<Meter>::new(1.0, 2.0).unwrap(),
         );
-        let result = iso * p;
+        let result = (iso * p).unwrap();
         assert!((result.x().value() - 1.0).abs() < 1e-12);
         assert!((result.y().value() - 3.0).abs() < 1e-12);
     }
@@ -713,9 +736,9 @@ mod tests {
 
     #[test]
     fn translation2_mul_position() {
-        let t = Translation2::<Meter>::new(3.0, 4.0);
+        let t = Translation2::<Meter>::new(3.0, 4.0).unwrap();
         let p = Position::<TestCenter, TestFrame, Meter>::new(1.0, 2.0);
-        let result = t * p;
+        let result = (t * p).unwrap();
         assert_eq!(result.x(), Quantity::<Meter>::new(4.0));
         assert_eq!(result.y(), Quantity::<Meter>::new(6.0));
     }

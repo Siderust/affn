@@ -270,39 +270,40 @@ impl<F: ReferenceFrame> Direction<F> {
         )
     }
 
-    /// Creates a position at the given distance from the origin in this direction.
-    ///
-    /// For centers with `Params = ()`, this is a convenience method.
+    /// Constructs a point at a finite, nonnegative radius along this direction.
+    /// Zero radius returns the center.
     #[inline]
-    pub fn position<C, U>(&self, magnitude: Quantity<U>) -> super::Position<C, F, U>
+    pub fn position<C, U>(
+        &self,
+        radius: Quantity<U>,
+    ) -> Result<super::Position<C, F, U>, crate::NumericalError>
     where
         C: ReferenceCenter<Params = ()>,
         U: LengthUnit,
     {
-        super::Position::new(
-            magnitude * self.x(),
-            magnitude * self.y(),
-            magnitude * self.z(),
-        )
+        self.position_with_params((), radius)
     }
 
-    /// Creates a position with explicit center parameters.
+    /// Constructs a radial point with explicit center parameters.
     #[inline]
     pub fn position_with_params<C, U>(
         &self,
         center_params: C::Params,
-        magnitude: Quantity<U>,
-    ) -> super::Position<C, F, U>
+        radius: Quantity<U>,
+    ) -> Result<super::Position<C, F, U>, crate::NumericalError>
     where
         C: ReferenceCenter,
         U: LengthUnit,
     {
-        super::Position::new_with_params(
-            center_params,
-            magnitude * self.x(),
-            magnitude * self.y(),
-            magnitude * self.z(),
-        )
+        crate::numerical::validate_radius(radius.value())?;
+        let coordinates = *self.scale(radius).as_array();
+        if coordinates
+            .iter()
+            .any(|coordinate| !coordinate.value().is_finite())
+        {
+            return Err(crate::NumericalError::OutOfRange);
+        }
+        Ok(super::Position::from_array(center_params, coordinates))
     }
 }
 
@@ -389,7 +390,8 @@ impl<F: ReferenceFrame> Direction<F> {
     /// - polar in `[-90°, +90°]`
     /// - azimuth in `[0°, 360°)`
     pub fn to_spherical(&self) -> crate::spherical::Direction<F> {
-        let (polar, azimuth) = crate::spherical::xyz_to_polar_azimuth(self.x(), self.y(), self.z());
+        let (_, polar, azimuth) =
+            crate::spherical::xyz_to_spherical_angles(self.x(), self.y(), self.z());
         crate::spherical::Direction::<F>::new_unchecked(polar, azimuth)
     }
 }
@@ -531,12 +533,14 @@ mod tests {
     #[test]
     fn test_direction_position_helpers() {
         let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
-        let pos = dir.position::<TestCenter, Meter>(2.0 * M);
+        let pos = dir.position::<TestCenter, Meter>(2.0 * M).unwrap();
         assert!((pos.x().value() - 2.0).abs() < 1e-12);
         assert!(pos.y().value().abs() < 1e-12);
 
         let params = TestParams { tag: 7 };
-        let pos_params = dir.position_with_params::<ParamCenter, Meter>(params.clone(), 3.0 * M);
+        let pos_params = dir
+            .position_with_params::<ParamCenter, Meter>(params.clone(), 3.0 * M)
+            .unwrap();
         assert_eq!(pos_params.center_params(), &params);
         assert!((pos_params.x().value() - 3.0).abs() < 1e-12);
     }

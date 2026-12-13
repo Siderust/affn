@@ -57,6 +57,22 @@ use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
 use qtty::{Quantity, Unit};
 
+/// Converts a finite offset and rejects overflow or underflow to zero.
+fn convert_offset<U: Unit, V: Unit<Dim = U::Dim>, const N: usize>(
+    source: [f64; N],
+) -> Result<[f64; N], crate::NumericalError> {
+    let values =
+        crate::components::to_unit(source.map(Quantity::<U>::new)).map(Quantity::<V>::value);
+    if source
+        .iter()
+        .zip(values)
+        .any(|(&from, to)| from != 0.0 && to == 0.0)
+    {
+        return Err(crate::NumericalError::OutOfRange);
+    }
+    Ok(values)
+}
+
 // =============================================================================
 // Quantity-array and XYZ impls (all three operator types)
 // =============================================================================
@@ -92,53 +108,36 @@ macro_rules! impl_quantity_mul {
 
 impl_quantity_mul!(Rotation3, apply_array, apply_xyz);
 
-// Translation3<U> and Isometry3<U> are unit-typed, so they can only multiply
-// quantities in the same unit U they were constructed with.
-impl<U: Unit> core::ops::Mul<[Quantity<U>; 3]> for Translation3<U> {
-    type Output = [Quantity<U>; 3];
+// These operators apply to finite points and may overflow.
+macro_rules! impl_checked_quantity_mul {
+    ($operator:ident, $apply:ident) => {
+        impl<U: Unit> core::ops::Mul<[Quantity<U>; 3]> for $operator<U> {
+            type Output = Result<[Quantity<U>; 3], crate::NumericalError>;
 
-    #[inline]
-    fn mul(self, rhs: [Quantity<U>; 3]) -> [Quantity<U>; 3] {
-        let [x, y, z] = self.apply_array([rhs[0].value(), rhs[1].value(), rhs[2].value()]);
-        [Quantity::new(x), Quantity::new(y), Quantity::new(z)]
-    }
+            #[inline]
+            fn mul(self, rhs: [Quantity<U>; 3]) -> Self::Output {
+                self.$apply(rhs.map(Quantity::value))
+                    .map(|values| values.map(Quantity::new))
+            }
+        }
+
+        forward_ref_binop! { impl[U: Unit] Mul, mul for $operator<U>, [Quantity<U>; 3] }
+
+        impl<U: Unit> core::ops::Mul<XYZ<Quantity<U>>> for $operator<U> {
+            type Output = Result<XYZ<Quantity<U>>, crate::NumericalError>;
+
+            #[inline]
+            fn mul(self, rhs: XYZ<Quantity<U>>) -> Self::Output {
+                self.apply_xyz(rhs.to_raw()).map(XYZ::from_raw)
+            }
+        }
+
+        forward_ref_binop! { impl[U: Unit] Mul, mul for $operator<U>, XYZ<Quantity<U>> }
+    };
 }
 
-forward_ref_binop! { impl[U: Unit] Mul, mul for Translation3<U>, [Quantity<U>; 3] }
-
-impl<U: Unit> core::ops::Mul<XYZ<Quantity<U>>> for Translation3<U> {
-    type Output = XYZ<Quantity<U>>;
-
-    #[inline]
-    fn mul(self, rhs: XYZ<Quantity<U>>) -> XYZ<Quantity<U>> {
-        XYZ::from_raw(self.apply_xyz(rhs.to_raw()))
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Mul, mul for Translation3<U>, XYZ<Quantity<U>> }
-
-impl<U: Unit> core::ops::Mul<[Quantity<U>; 3]> for Isometry3<U> {
-    type Output = [Quantity<U>; 3];
-
-    #[inline]
-    fn mul(self, rhs: [Quantity<U>; 3]) -> [Quantity<U>; 3] {
-        let [x, y, z] = self.apply_point([rhs[0].value(), rhs[1].value(), rhs[2].value()]);
-        [Quantity::new(x), Quantity::new(y), Quantity::new(z)]
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry3<U>, [Quantity<U>; 3] }
-
-impl<U: Unit> core::ops::Mul<XYZ<Quantity<U>>> for Isometry3<U> {
-    type Output = XYZ<Quantity<U>>;
-
-    #[inline]
-    fn mul(self, rhs: XYZ<Quantity<U>>) -> XYZ<Quantity<U>> {
-        XYZ::from_raw(self.apply_xyz(rhs.to_raw()))
-    }
-}
-
-forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry3<U>, XYZ<Quantity<U>> }
+impl_checked_quantity_mul!(Translation3, apply_array);
+impl_checked_quantity_mul!(Isometry3, apply_point);
 
 // =============================================================================
 // Coordinate-type impls: Position, Vector, Direction
@@ -178,11 +177,14 @@ where
     U: LengthUnit,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Result<Position<C, F, U>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-        Position::from_array(rhs.center_params().clone(), self * *rhs.as_array())
+    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+        Ok(Position::from_array(
+            rhs.center_params().clone(),
+            (self * *rhs.as_array())?,
+        ))
     }
 }
 
@@ -203,11 +205,14 @@ where
     U: LengthUnit,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Result<Position<C, F, U>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-        Position::from_array(rhs.center_params().clone(), self * *rhs.as_array())
+    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+        Ok(Position::from_array(
+            rhs.center_params().clone(),
+            (self * *rhs.as_array())?,
+        ))
     }
 }
 

@@ -108,8 +108,7 @@ impl core::fmt::Display for CenterParamsMismatchError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for CenterParamsMismatchError {}
+impl core::error::Error for CenterParamsMismatchError {}
 
 /// An affine point in 3D Cartesian coordinates.
 ///

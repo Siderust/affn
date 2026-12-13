@@ -225,7 +225,7 @@ fn full_kinematic_jacobian_transforms_covariance() {
     let transformed: FrameMatrix6<FrameB> = jacobian
         .mat_mul(&covariance)
         .mat_mul(&jacobian.transpose())
-        .relabel();
+        .relabel_frame_unchecked();
 
     let expected_velocity_covariance = mat3_mul(
         mat3_mul(r_dot, *covariance.top_left().as_array()),
@@ -238,4 +238,47 @@ fn full_kinematic_jacobian_transforms_covariance() {
     );
     assert!(transformed.bottom_right().as_array()[0][0] > 0.0);
     assert!(transformed.bottom_left().as_array()[0][0].abs() > 0.0);
+}
+
+#[test]
+fn matrix_congruence_handles_nonorthogonal_maps_and_typed_basis_changes() {
+    use affn::{
+        matrix3::{FrameMatrix3, SymmetricFrameMatrix3},
+        transform::BasisChange,
+        DeriveReferenceFrame, Rotation3,
+    };
+    use qtty::angular::Radians;
+
+    #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    struct From;
+    #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    struct To;
+
+    let covariance = SymmetricFrameMatrix3::<From>::from_upper([
+        [4.0, 1.0, 0.0],
+        [0.0, 9.0, 0.0],
+        [0.0, 0.0, 16.0],
+    ]);
+    let map = FrameMatrix3::<From>::from_array([[2.0, 1.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 1.0]]);
+    let expected = [[29.0, 33.0, 0.0], [33.0, 81.0, 0.0], [0.0, 0.0, 16.0]];
+    assert_eq!(*map.congruence_symmetric(&covariance).as_array(), expected);
+    assert_eq!(
+        *map.congruence(&FrameMatrix3::from_array(*covariance.as_array()))
+            .as_array(),
+        expected
+    );
+
+    let basis = BasisChange::<From, To>::new(
+        Rotation3::rz(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap(),
+    );
+    let rotated: SymmetricFrameMatrix3<To> = basis.apply_covariance(&covariance);
+    let expected = [[9.0, -1.0, 0.0], [-1.0, 4.0, 0.0], [0.0, 0.0, 16.0]];
+    for (actual, expected) in rotated
+        .as_array()
+        .iter()
+        .flatten()
+        .zip(expected.into_iter().flatten())
+    {
+        assert!((actual - expected).abs() < 1e-13);
+    }
 }

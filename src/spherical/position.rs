@@ -49,7 +49,7 @@ use qtty::length::LengthUnit;
 use qtty::units::Radian;
 use qtty::Quantity;
 #[cfg(not(feature = "std"))]
-use qtty::{Real, Transcendental};
+use qtty::Real;
 
 use core::marker::PhantomData;
 
@@ -136,13 +136,7 @@ where
         if let Err(error) = super::Direction::<F>::from_canonical(polar, azimuth) {
             return Err(error);
         }
-        if !distance.value().is_finite() {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        if distance.value() < 0.0 {
-            return Err(crate::NumericalError::InvalidCoordinates);
-        }
-        Ok(())
+        crate::numerical::validate_radius(distance.value())
     }
 
     /// Returns the canonical polar angle.
@@ -244,25 +238,15 @@ where
         let x = cart.x().value();
         let y = cart.y().value();
         let z = cart.z().value();
-        let horizontal = x.hypot(y);
+        let (horizontal, polar, azimuth) = super::xyz_to_spherical_angles(x, y, z);
         let radius = horizontal.hypot(z);
         if !radius.is_finite() {
             return Err(crate::NumericalError::OutOfRange);
         }
-        let polar = if radius == 0.0 {
-            0.0
-        } else {
-            z.atan2(horizontal).to_degrees()
-        };
-        let azimuth = if horizontal == 0.0 {
-            0.0
-        } else {
-            y.atan2(x).to_degrees()
-        };
         Ok(Self::new_unchecked_with_params(
             cart.center_params().clone(),
-            Degrees::new(polar),
-            super::canonicalize_azimuth(Degrees::new(azimuth)),
+            polar,
+            azimuth,
             Quantity::new(radius),
         ))
     }

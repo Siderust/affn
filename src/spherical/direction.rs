@@ -349,7 +349,7 @@ impl<F: ReferenceFrame> Direction<F> {
     where
         F: ReferenceFrame,
     {
-        let (polar, azimuth) = super::xyz_to_polar_azimuth(cart.x(), cart.y(), cart.z());
+        let (_, polar, azimuth) = super::xyz_to_spherical_angles(cart.x(), cart.y(), cart.z());
         Self::new_unchecked(polar, azimuth)
     }
 }

@@ -204,14 +204,19 @@ struct Center;
 let pos_a = Position::<Center, FrameA, Meter>::new(1.0 * M, 0.0 * M, 0.0 * M);
 let rot = Rotation3::rz((90.0 * DEG).to()).unwrap();
 let map = FrameTransform::<Center, FrameA, FrameB>::new(rot);
-let pos_b = map.apply(pos_a);
+let pos_b = map.apply(pos_a).unwrap();
 
 assert!(pos_b.y().value() > 0.999);
 ```
 
-`Translation3<U>` and `Isometry3<U>` carry the translation unit in the type. `Translation3::new(...)` remains available for raw numeric code, while `Translation3::from_quantities([1.0 * KM, 0.0 * KM, 0.0 * KM])` infers `Translation3<Kilometer>` and only applies to coordinates in compatible units. Use `to_unit::<TargetUnit>()` when a translation needs explicit unit conversion.
+`Translation3<U>` and `Isometry3<U>` carry the offset unit in the type.
+`Translation3::new` and `Translation3::from_quantities` reject non-finite offsets.
+Composition, isometry inversion, point application, and offset unit conversion
+return a numerical error when their arithmetic exceeds the representable range.
 
-Use `Rotation3::try_from_matrix(...)` for untrusted matrices. `Rotation3::from_matrix(...)` and `Rotation3::from_matrix_unchecked(...)` are unchecked compatibility constructors; their input must be a finite proper rotation matrix.
+Use `Rotation3::try_from_matrix` for external coefficients. A
+`BasisChange<From, To>` binds the coordinate map used for free vectors,
+directions, and rotational matrix or covariance congruence.
 
 ## Defining Custom Systems (Derive Macros)
 

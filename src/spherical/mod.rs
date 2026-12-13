@@ -79,25 +79,29 @@ pub fn canonicalize_polar_azimuth(
     (polar, canonicalize_azimuth(azimuth))
 }
 
-/// Converts Cartesian unit-vector components (x, y, z) to spherical angles.
-///
-/// Returns `(polar, azimuth)` in degrees, canonicalized to:
-/// - polar in `[-90°, +90°]`
-/// - azimuth in `[0°, 360°)`
-///
-/// The z component is clamped to `[-1, 1]` to prevent `asin` domain errors
-/// from floating-point imprecision.
+/// Converts finite Cartesian components to cylindrical radius and spherical
+/// angles. Azimuth is zero on the polar axis, and both angles are zero at
+/// the origin. Using the horizontal components preserves near-pole angles
+/// even when a normalized vertical component rounds to ±1.
 #[inline]
-pub(crate) fn xyz_to_polar_azimuth(
+pub(crate) fn xyz_to_spherical_angles(
     x: f64,
     y: f64,
     z: f64,
-) -> (qtty::angular::Degrees, qtty::angular::Degrees) {
+) -> (f64, qtty::angular::Degrees, qtty::angular::Degrees) {
     use qtty::angular::Degrees;
-    let z_clamped = z.clamp(-1.0, 1.0);
-    let polar = Degrees::new(z_clamped.asin().to_degrees());
-    let azimuth = canonicalize_azimuth(Degrees::new(y.atan2(x).to_degrees()));
-    (polar, azimuth)
+    let horizontal = x.hypot(y);
+    let polar = if horizontal == 0.0 && z == 0.0 {
+        0.0
+    } else {
+        z.atan2(horizontal).to_degrees()
+    };
+    let azimuth = if horizontal == 0.0 {
+        Degrees::new(0.0)
+    } else {
+        canonicalize_azimuth(Degrees::new(y.atan2(x).to_degrees()))
+    };
+    (horizontal, Degrees::new(polar), azimuth)
 }
 
 /// Calculates the angular separation between two points given their polar and

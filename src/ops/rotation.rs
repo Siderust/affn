@@ -1083,9 +1083,9 @@ mod tests {
         #[test]
         fn test_translation_mul_position() {
             use crate::ops::Translation3;
-            let t = Translation3::new(1.0, 2.0, 3.0);
+            let t = Translation3::new(1.0, 2.0, 3.0).unwrap();
             let pos = Pos::new(10.0, 20.0, 30.0);
-            let result: Pos = t * pos;
+            let result: Pos = (t * pos).unwrap();
             assert!((result.x().value() - 11.0).abs() < EPSILON);
             assert!((result.y().value() - 22.0).abs() < EPSILON);
             assert!((result.z().value() - 33.0).abs() < EPSILON);
@@ -1096,10 +1096,10 @@ mod tests {
             use crate::ops::{Isometry3, Translation3};
             let iso = Isometry3::new(
                 Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap(),
-                Translation3::new(10.0, 0.0, 0.0),
+                Translation3::new(10.0, 0.0, 0.0).unwrap(),
             );
             let pos = Pos::new(1.0, 0.0, 0.0);
-            let result: Pos = iso * pos;
+            let result: Pos = (iso * pos).unwrap();
             // Rotate (1,0,0) → (0,1,0), then translate by (10,0,0): (10,1,0)
             assert!((result.x().value() - 10.0).abs() < EPSILON);
             assert!((result.y().value() - 1.0).abs() < EPSILON);

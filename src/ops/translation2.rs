@@ -1,12 +1,13 @@
 //! 2D unit-typed translation operator.
 
+use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
 use qtty::{Quantity, Unit};
 
 /// A unit-typed translation vector in 2D space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Translation2<U: Unit> {
-    pub v: [f64; 2],
+    v: [f64; 2],
     _unit: PhantomData<U>,
 }
 
@@ -17,46 +18,62 @@ impl<U: Unit> Translation2<U> {
         _unit: PhantomData,
     };
 
+    /// Creates a translation from finite components in unit `U`.
     #[inline]
-    #[must_use]
-    pub const fn new(x: f64, y: f64) -> Self {
-        Self {
-            v: [x, y],
-            _unit: PhantomData,
-        }
+    pub const fn new(x: f64, y: f64) -> Result<Self, NumericalError> {
+        Self::from_array([x, y])
     }
 
+    /// Creates a translation from an array, rejecting non-finite offsets.
     #[inline]
-    #[must_use]
-    pub const fn from_array(v: [f64; 2]) -> Self {
-        Self {
+    pub const fn from_array(v: [f64; 2]) -> Result<Self, NumericalError> {
+        if !v[0].is_finite() || !v[1].is_finite() {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        Ok(Self {
             v,
             _unit: PhantomData,
-        }
+        })
     }
 
+    /// Creates an offset from arithmetic whose inputs are finite.
     #[inline]
-    #[must_use]
-    pub fn from_quantities(v: [Quantity<U>; 2]) -> Self {
-        Self::new(v[0].value(), v[1].value())
+    pub(super) fn from_result(v: [f64; 2]) -> Result<Self, NumericalError> {
+        Ok(Self {
+            v: numerical::finite_result(v)?,
+            _unit: PhantomData,
+        })
     }
 
+    /// Creates a translation from finite components in the chosen unit.
+    pub fn from_quantities(v: [Quantity<U>; 2]) -> Result<Self, NumericalError> {
+        Self::from_array(v.map(Quantity::value))
+    }
+
+    /// Returns the inverse translation. Negating a finite offset is exact.
     #[inline]
     #[must_use]
     pub fn inverse(&self) -> Self {
-        Self::new(-self.v[0], -self.v[1])
+        Self {
+            v: self.v.map(|component| -component),
+            _unit: PhantomData,
+        }
+    }
+
+    /// Composes two translations. Returns an error if the sum overflows.
+    #[inline]
+    pub fn compose(&self, other: &Self) -> Result<Self, NumericalError> {
+        Self::from_result(crate::components::add(self.v, other.v))
     }
 
     #[inline]
-    #[must_use]
-    pub fn compose(&self, other: &Self) -> Self {
-        Self::new(self.v[0] + other.v[0], self.v[1] + other.v[1])
+    pub fn apply_array(&self, v: [f64; 2]) -> Result<[f64; 2], NumericalError> {
+        numerical::checked_apply(v, |input| self.shift(input))
     }
 
     #[inline]
-    #[must_use]
-    pub fn apply_array(&self, v: [f64; 2]) -> [f64; 2] {
-        [v[0] + self.v[0], v[1] + self.v[1]]
+    pub(super) fn shift(&self, input: [f64; 2]) -> [f64; 2] {
+        crate::components::add(input, self.v)
     }
 
     #[inline]
@@ -72,10 +89,8 @@ impl<U: Unit> Translation2<U> {
     }
 
     #[inline]
-    #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Translation2<U2> {
-        let [x, y] = self.as_quantities();
-        Translation2::from_quantities([x.to::<U2>(), y.to::<U2>()])
+    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Result<Translation2<U2>, NumericalError> {
+        Translation2::from_result(super::convert_offset::<U, U2, 2>(self.v)?)
     }
 }
 
@@ -86,7 +101,7 @@ impl<U: Unit> Default for Translation2<U> {
 }
 
 impl<U: Unit> core::ops::Add for Translation2<U> {
-    type Output = Self;
+    type Output = Result<Self, NumericalError>;
 
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
@@ -108,7 +123,7 @@ impl<U: Unit> core::ops::Neg for Translation2<U> {
 forward_ref_unop! { impl[U: Unit] Neg, neg for Translation2<U> }
 
 impl<U: Unit> core::ops::Mul<[f64; 2]> for Translation2<U> {
-    type Output = [f64; 2];
+    type Output = Result<[f64; 2], NumericalError>;
 
     #[inline]
     fn mul(self, rhs: [f64; 2]) -> Self::Output {
@@ -132,21 +147,21 @@ mod tests {
 
     #[test]
     fn new_stores_components() {
-        let t = Translation2::<Meter>::new(3.0, 4.0);
+        let t = Translation2::<Meter>::new(3.0, 4.0).unwrap();
         assert_eq!(t.v, [3.0, 4.0]);
     }
 
     #[test]
     fn from_array_round_trip() {
         let arr = [1.5, -2.5];
-        let t = Translation2::<Meter>::from_array(arr);
+        let t = Translation2::<Meter>::from_array(arr).unwrap();
         assert_eq!(t.as_array(), &arr);
     }
 
     #[test]
     fn from_quantities_round_trip() {
         let qs = [1.0 * M, 2.0 * M];
-        let t = Translation2::from_quantities(qs);
+        let t = Translation2::from_quantities(qs).unwrap();
         let back = t.as_quantities();
         assert_eq!(back[0], 1.0 * M);
         assert_eq!(back[1], 2.0 * M);
@@ -154,50 +169,50 @@ mod tests {
 
     #[test]
     fn inverse_negates() {
-        let t = Translation2::<Meter>::new(3.0, -4.0);
+        let t = Translation2::<Meter>::new(3.0, -4.0).unwrap();
         let inv = t.inverse();
         assert_eq!(inv.v, [-3.0, 4.0]);
     }
 
     #[test]
     fn neg_operator_same_as_inverse() {
-        let t = Translation2::<Meter>::new(1.0, 2.0);
+        let t = Translation2::<Meter>::new(1.0, 2.0).unwrap();
         assert_eq!(-t, t.inverse());
     }
 
     #[test]
     fn compose_adds() {
-        let a = Translation2::<Meter>::new(1.0, 2.0);
-        let b = Translation2::<Meter>::new(3.0, 4.0);
-        let c = a.compose(&b);
+        let a = Translation2::<Meter>::new(1.0, 2.0).unwrap();
+        let b = Translation2::<Meter>::new(3.0, 4.0).unwrap();
+        let c = a.compose(&b).unwrap();
         assert_eq!(c.v, [4.0, 6.0]);
     }
 
     #[test]
     fn add_operator_same_as_compose() {
-        let a = Translation2::<Meter>::new(1.0, 2.0);
-        let b = Translation2::<Meter>::new(3.0, 4.0);
-        assert_eq!(a + b, a.compose(&b));
+        let a = Translation2::<Meter>::new(1.0, 2.0).unwrap();
+        let b = Translation2::<Meter>::new(3.0, 4.0).unwrap();
+        assert_eq!((a + b).unwrap(), a.compose(&b).unwrap());
     }
 
     #[test]
     fn apply_array_shifts_point() {
-        let t = Translation2::<Meter>::new(10.0, 20.0);
-        assert_eq!(t.apply_array([1.0, 2.0]), [11.0, 22.0]);
+        let t = Translation2::<Meter>::new(10.0, 20.0).unwrap();
+        assert_eq!(t.apply_array([1.0, 2.0]).unwrap(), [11.0, 22.0]);
     }
 
     #[test]
     fn mul_array_same_as_apply_array() {
-        let t = Translation2::<Meter>::new(5.0, -5.0);
+        let t = Translation2::<Meter>::new(5.0, -5.0).unwrap();
         let v = [1.0, 2.0];
-        assert_eq!(t * v, t.apply_array(v));
+        assert_eq!((t * v).unwrap(), t.apply_array(v).unwrap());
     }
 
     #[test]
     fn to_unit_converts() {
         use qtty::units::Kilometer;
-        let t = Translation2::<Meter>::new(1000.0, 2000.0);
-        let t_km: Translation2<Kilometer> = t.to_unit();
+        let t = Translation2::<Meter>::new(1000.0, 2000.0).unwrap();
+        let t_km: Translation2<Kilometer> = t.to_unit().unwrap();
         assert!((t_km.v[0] - 1.0).abs() < 1e-10);
         assert!((t_km.v[1] - 2.0).abs() < 1e-10);
     }
