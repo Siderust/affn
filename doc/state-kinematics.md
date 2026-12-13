@@ -52,23 +52,3 @@ framework would increase independently maintained API surface. Independent analy
 and finite-difference tests document the limitation without promising an astronomy
 state conversion. Position/Velocity, existing frame typing, optional Serde and
 core-only support remain unchanged. Production algorithm count is unchanged.
-
-## Migrating typed rotations
-
-`Rotation3::apply_vec` actively rotates a free vector within its existing
-frame. Use `FrameTransform::<Center, Source, Destination>::new(matrix)` and
-`apply_vector` for a passive basis change. Supply a matrix whose columns are
-the source basis axes expressed in the destination basis. Both bases must
-have the same handedness. The corresponding position operation is `apply`.
-Keep the kinematic terms above in the caller when transforming derivatives.
-
-For externally supplied rotation coefficients, use
-`Rotation3::try_from_matrix` and propagate its numerical error. Construct unit
-directions with `Direction::try_new`, `Vector::normalize`, or
-`Position::direction`. For metadata-only use in which the caller already knows
-the basis of the stored components, use `relabel_frame_unchecked`.
-
-For constant coefficient tables, store the coefficients as a constant
-`[[f64; 3]; 3]` and validate them once during initialization. Identity remains
-available as `Rotation3::IDENTITY`. Review the original coefficient precision
-if a table falls outside the checked rotation tolerance.
