@@ -45,7 +45,7 @@
 //!     -17.89 * DEG,
 //!     28.76 * DEG,
 //!     2200.0 * M,
-//! );
+//! ).unwrap();
 //! ```
 
 use crate::centers::ReferenceCenter;
@@ -167,11 +167,11 @@ fn ellipsoid_parameters<E: Ellipsoid>() -> Result<(f64, f64, f64), GeodeticError
 #[derive(Debug, Clone, Copy)]
 pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit = Meter> {
     /// Geodetic longitude (positive eastward), in degrees.
-    pub lon: Degrees,
+    lon: Degrees,
     /// Geodetic latitude (positive northward), in degrees.
-    pub lat: Degrees,
+    lat: Degrees,
     /// Height above the reference ellipsoid.
-    pub height: Quantity<U>,
+    height: Quantity<U>,
 
     center_params: C::Params,
     _frame: PhantomData<F>,
@@ -211,7 +211,7 @@ where
     /// Longitude and latitude are stored **as-is** (no normalisation).
     /// Use [`new_with_params`](Self::new_with_params) if you want automatic
     /// normalisation.
-    pub const fn new_raw_with_params(
+    const fn new_raw_with_params(
         center_params: C::Params,
         lon: Degrees,
         lat: Degrees,
@@ -226,6 +226,21 @@ where
         }
     }
 
+    /// Returns canonical east-positive geodetic longitude.
+    pub const fn longitude(&self) -> Degrees {
+        self.lon
+    }
+
+    /// Returns canonical north-positive geodetic latitude.
+    pub const fn latitude(&self) -> Degrees {
+        self.lat
+    }
+
+    /// Returns the signed height above the reference ellipsoid.
+    pub const fn ellipsoidal_height(&self) -> Quantity<U> {
+        self.height
+    }
+
     /// Constructor with explicit center parameters and lon/lat normalisation.
     ///
     /// Longitude is normalised to `[-180°, +180°)` and latitude to `[-90°, +90°]`
@@ -235,14 +250,17 @@ where
         lon: Degrees,
         lat: Degrees,
         height: Quantity<U>,
-    ) -> Self {
+    ) -> Result<Self, crate::NumericalError> {
+        if !lon.value().is_finite() || !lat.value().is_finite() || !height.value().is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
         let (lon_n, lat_n) = super::normalize_lon_lat(lon.value(), lat.value());
-        Self::new_raw_with_params(
+        Ok(Self::new_raw_with_params(
             center_params,
             Degrees::new(lon_n),
             Degrees::new(lat_n),
             height,
-        )
+        ))
     }
 
     /// Returns a reference to the center parameters.
@@ -263,22 +281,43 @@ where
     U: LengthUnit,
 {
     /// Const-fn constructor (no normalisation) for centers with `Params = ()`.
-    pub const fn new_raw(lon: Degrees, lat: Degrees, height: Quantity<U>) -> Self {
+    const fn new_raw(lon: Degrees, lat: Degrees, height: Quantity<U>) -> Self {
         Self::new_raw_with_params((), lon, lat, height)
     }
 
+    /// Constructs a position from canonical angles and finite height.
+    pub const fn from_canonical(
+        lon: Degrees,
+        lat: Degrees,
+        height: Quantity<U>,
+    ) -> Result<Self, crate::NumericalError> {
+        let l = lon.value();
+        let p = lat.value();
+        if !l.is_finite() || !p.is_finite() || !height.value().is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        if l < -180.0 || l >= 180.0 || p < -90.0 || p > 90.0 {
+            return Err(crate::NumericalError::InvalidCoordinates);
+        }
+        Ok(Self::new_raw(lon, lat, height))
+    }
+
     /// Normalising constructor for centers with `Params = ()`.
-    pub fn new(lon: Degrees, lat: Degrees, height: Quantity<U>) -> Self {
+    pub fn new(
+        lon: Degrees,
+        lat: Degrees,
+        height: Quantity<U>,
+    ) -> Result<Self, crate::NumericalError> {
         Self::new_with_params((), lon, lat, height)
     }
 
-    /// Normalising constructor (infallible `Result` wrapper kept for API compat).
+    /// Constructs a position from finite longitude, latitude, and height.
     pub fn try_new(
         lon: Degrees,
         lat: Degrees,
         height: Quantity<U>,
-    ) -> Result<Self, core::convert::Infallible> {
-        Ok(Self::new(lon, lat, height))
+    ) -> Result<Self, crate::NumericalError> {
+        Self::new(lon, lat, height)
     }
 
     /// The geodetic origin: (0°E, 0°N, 0 height-units).
@@ -325,7 +364,7 @@ where
     /// {
     ///     let obs = Position::<Geocentric, affn::frames::ECEF, Meter>::new(
     ///         -17.89 * DEG, 28.76 * DEG, 2200.0 * M,
-    ///     );
+    ///     ).unwrap();
     ///     let cart: affn::cartesian::Position<Geocentric, affn::frames::ECEF, Meter> =
     ///         obs.to_cartesian().unwrap();
     ///     // X ≈ 5 390 km, Y ≈ −1 730 km, Z ≈ 3 050 km (approx. La Palma)
@@ -409,10 +448,10 @@ where
     /// {
     ///     let obs = Position::<Geocentric, affn::frames::ECEF, Meter>::new(
     ///         -17.89 * DEG, 28.76 * DEG, 2200.0 * M,
-    ///     );
+    ///     ).unwrap();
     ///     let cart = obs.to_cartesian::<Meter>().unwrap();
     ///     let back = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart).unwrap();
-    ///     assert!((back.lat.value() - obs.lat.value()).abs() < 1e-10);
+    ///     assert!((back.latitude().value() - obs.latitude().value()).abs() < 1e-10);
     /// }
     /// ```
     pub fn from_cartesian<SourceU: LengthUnit>(
@@ -500,7 +539,7 @@ where
             Degrees::new(lon_rad.to_degrees()),
             Degrees::new(lat.to_degrees()),
             height,
-        );
+        )?;
 
         let recovered = result.to_cartesian::<Meter>()?;
         let limit = 1e-13 * a.max(x.abs()).max(y.abs()).max(z.abs());
@@ -594,7 +633,8 @@ mod tests {
 
     #[test]
     fn new_stores_values() {
-        let p = Position::<TestCenter, TestFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M);
+        let p = Position::<TestCenter, TestFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M)
+            .unwrap();
         assert_eq!(p.lon, 10.0 * DEG);
         assert_eq!(p.lat, 20.0 * DEG);
         assert_eq!(p.height, 100.0 * M);
@@ -602,7 +642,8 @@ mod tests {
 
     #[test]
     fn new_normalises_angles() {
-        let p = Position::<TestCenter, TestFrame, Meter>::new(540.0 * DEG, 100.0 * DEG, 1.0 * M);
+        let p = Position::<TestCenter, TestFrame, Meter>::new(540.0 * DEG, 100.0 * DEG, 1.0 * M)
+            .unwrap();
         assert_eq!(p.lon, 0.0 * DEG);
         assert_eq!(p.lat, 80.0 * DEG);
     }
@@ -625,9 +666,12 @@ mod tests {
 
     #[test]
     fn equality_and_inequality() {
-        let a = Position::<TestCenter, TestFrame, Meter>::new(1.0 * DEG, 2.0 * DEG, 3.0 * M);
-        let b = Position::<TestCenter, TestFrame, Meter>::new(1.0 * DEG, 2.0 * DEG, 3.0 * M);
-        let c = Position::<TestCenter, TestFrame, Meter>::new(1.0 * DEG, 2.0 * DEG, 4.0 * M);
+        let a =
+            Position::<TestCenter, TestFrame, Meter>::new(1.0 * DEG, 2.0 * DEG, 3.0 * M).unwrap();
+        let b =
+            Position::<TestCenter, TestFrame, Meter>::new(1.0 * DEG, 2.0 * DEG, 3.0 * M).unwrap();
+        let c =
+            Position::<TestCenter, TestFrame, Meter>::new(1.0 * DEG, 2.0 * DEG, 4.0 * M).unwrap();
         assert_eq!(a, b);
         assert_ne!(a, c);
     }
@@ -638,7 +682,8 @@ mod tests {
             0.0 * DEG,
             0.0 * DEG,
             Kilometers::new(10.0),
-        );
+        )
+        .unwrap();
         assert_eq!(p.height, Kilometers::new(10.0));
     }
 
@@ -663,7 +708,8 @@ mod tests {
 
     #[test]
     fn display() {
-        let p = Position::<TestCenter, TestFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M);
+        let p = Position::<TestCenter, TestFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M)
+            .unwrap();
         let s = p.to_string();
         assert!(s.contains("TestCenter"));
         assert!(s.contains("TestFrame"));
@@ -690,7 +736,8 @@ mod tests {
             -17.89 * DEG,
             28.76 * DEG,
             2200.0 * M,
-        );
+        )
+        .unwrap();
         let cart = original.to_cartesian::<Meter>().unwrap();
         let back = Position::<TestCenter, TestEllipsoidFrame, Meter>::try_from_cartesian(&cart)
             .expect("Bowring iteration should converge for a well-defined point");

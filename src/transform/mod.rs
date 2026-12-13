@@ -47,10 +47,11 @@
 //! [`ReferenceCenter::Params`] may be non-trivial. Producing a
 //! `Position<ToCenter, …>` requires knowing `ToCenter::Params`.
 //!
-//! **MVP limitation:** center-changing transforms
-//! ([`Translation3`] / [`Isometry3`]) require `Params = ()` on both centers.
-//! Frame-only transforms ([`Rotation3`]) preserve `center_params` and work
-//! with any [`ReferenceCenter`], including parameterized centers.
+//! Stateless center changes use [`CenterTransform`] or [`RigidTransform`].
+//! A [`BoundRigidTransform`] binds runtime center parameters to both ends
+//! and checks them when applying or composing the map. A [`FrameTransform`]
+//! preserves the point's center parameters. Free vectors and directions can
+//! use [`BasisChange`] directly without an origin.
 //!
 //! ## Example
 //!
@@ -210,14 +211,14 @@ mod compose;
 
 pub use compose::ComposeAfter;
 
-use crate::cartesian::{Position, Vector};
+use crate::cartesian::{CenterParamsMismatchError, Direction, Position, Vector};
 use crate::centers::{AffineCenter, ReferenceCenter};
 use crate::frames::ReferenceFrame;
 use crate::ops::{Isometry3, Rotation3, Translation3};
 use core::marker::PhantomData;
 use core::ops::Mul;
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Unit};
+use qtty::Unit;
 
 /// Phantom carrier for the four reference-system tags on [`Transform`].
 ///
@@ -233,7 +234,7 @@ type SystemMarker<FromCenter, FromFrame, ToCenter, ToFrame> =
 ///
 /// Source/destination tags are zero-cost phantom data. See the [module-level
 /// documentation](self) for application rules, composition, and the
-/// parameterized-center limitation.
+/// runtime center bindings.
 #[derive(Debug, Clone, Copy)]
 pub struct Transform<FromCenter, FromFrame, ToCenter, ToFrame, Op> {
     op: Op,
@@ -254,6 +255,69 @@ where
 /// Frame-only transform: same center, `FromFrame → ToFrame`, operator [`Rotation3`].
 pub type FrameTransform<C, FromFrame, ToFrame> = Transform<C, FromFrame, C, ToFrame, Rotation3>;
 
+/// A passive change of basis for free vectors and directions.
+///
+/// This carries frame tags and the coordinate matrix without storing an origin.
+/// A moving-frame coordinate derivative also needs the time derivative of the
+/// matrix and any origin motion.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BasisChange<From: ReferenceFrame, To: ReferenceFrame> {
+    rotation: Rotation3,
+    frames: PhantomData<fn(From) -> To>,
+}
+
+impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
+    /// Binds a right-handed coordinate map to its source and destination bases.
+    ///
+    /// The columns are the source basis axes expressed in the destination
+    /// basis. Supply bases of the same handedness.
+    pub const fn new(rotation: Rotation3) -> Self {
+        Self {
+            rotation,
+            frames: PhantomData,
+        }
+    }
+
+    /// Changes the basis of a free vector, preserving its physical unit.
+    /// Moving-frame coordinate derivatives require additional kinematic terms.
+    #[must_use]
+    pub fn apply_vector<U: Unit>(self, vector: Vector<From, U>) -> Vector<To, U> {
+        (self.rotation * vector).relabel_frame_unchecked()
+    }
+
+    /// Changes the basis of a unit direction.
+    #[must_use]
+    pub fn apply_direction(self, direction: Direction<From>) -> Direction<To> {
+        (self.rotation * direction).relabel_frame_unchecked()
+    }
+
+    /// Exchanges the source and destination bases.
+    #[must_use]
+    pub fn inverse(self) -> BasisChange<To, From> {
+        BasisChange::new(self.rotation.inverse())
+    }
+
+    /// Applies this change of basis before the next change of basis.
+    ///
+    /// ```compile_fail
+    /// use affn::{transform::BasisChange, DeriveReferenceFrame, Rotation3};
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Inertial;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Local;
+    /// let map = BasisChange::<Inertial, Local>::new(Rotation3::IDENTITY);
+    /// let _ = map.then(map);
+    /// ```
+    #[must_use]
+    pub fn then<Next: ReferenceFrame>(
+        self,
+        next: BasisChange<To, Next>,
+    ) -> BasisChange<From, Next> {
+        BasisChange::new(next.rotation * self.rotation)
+    }
+}
+
 /// Center-only transform: same frame, `FromCenter → ToCenter`, operator [`Translation3`].
 pub type CenterTransform<FromCenter, ToCenter, F, U> =
     Transform<FromCenter, F, ToCenter, F, Translation3<U>>;
@@ -261,6 +325,86 @@ pub type CenterTransform<FromCenter, ToCenter, F, U> =
 /// Rigid (center + frame) transform with operator [`Isometry3`].
 pub type RigidTransform<FromCenter, FromFrame, ToCenter, ToFrame, U> =
     Transform<FromCenter, FromFrame, ToCenter, ToFrame, Isometry3<U>>;
+
+/// A rigid reference map bound to specific runtime center identities.
+#[derive(Debug, Clone)]
+pub struct BoundRigidTransform<C1, F1, C2, F2, U>
+where
+    C1: AffineCenter,
+    C2: AffineCenter,
+    F1: ReferenceFrame,
+    F2: ReferenceFrame,
+    U: LengthUnit,
+{
+    source: C1::Params,
+    destination: C2::Params,
+    map: RigidTransform<C1, F1, C2, F2, U>,
+}
+
+impl<C1, F1, C2, F2, U> BoundRigidTransform<C1, F1, C2, F2, U>
+where
+    C1: AffineCenter,
+    C2: AffineCenter,
+    F1: ReferenceFrame,
+    F2: ReferenceFrame,
+    U: LengthUnit,
+{
+    /// Binds a rigid coordinate map to explicit source and destination identities.
+    /// The additive translation is expressed in the destination basis.
+    /// Use an identity rotation for a pure change of origin.
+    pub const fn new(source: C1::Params, destination: C2::Params, op: Isometry3<U>) -> Self {
+        Self {
+            source,
+            destination,
+            map: Transform::from_op_unchecked(op),
+        }
+    }
+
+    /// Maps a point whose center parameters equal the bound source identity.
+    pub fn apply(
+        &self,
+        pos: Position<C1, F1, U>,
+    ) -> Result<Position<C2, F2, U>, CenterParamsMismatchError> {
+        if pos.center_params() != &self.source {
+            return Err(CenterParamsMismatchError {
+                operation: "BoundRigidTransform::apply",
+            });
+        }
+        Ok(Position::from_array(
+            self.destination.clone(),
+            self.map.op * *pos.as_array(),
+        ))
+    }
+
+    /// Composes two maps whose intermediate center identities agree.
+    pub fn then<C3: AffineCenter, F3: ReferenceFrame>(
+        self,
+        next: BoundRigidTransform<C2, F2, C3, F3, U>,
+    ) -> Result<BoundRigidTransform<C1, F1, C3, F3, U>, CenterParamsMismatchError> {
+        if self.destination != next.source {
+            return Err(CenterParamsMismatchError {
+                operation: "BoundRigidTransform::then",
+            });
+        }
+        Ok(BoundRigidTransform::new(
+            self.source,
+            next.destination,
+            next.map.op * self.map.op,
+        ))
+    }
+
+    /// Reverses the map and exchanges the bound center identities.
+    #[must_use]
+    pub fn inverse(self) -> BoundRigidTransform<C2, F2, C1, F1, U> {
+        BoundRigidTransform::new(self.destination, self.source, self.map.op.inverse())
+    }
+
+    /// Extracts the basis change for free vectors and directions.
+    #[must_use]
+    pub const fn basis_change(&self) -> BasisChange<F1, F2> {
+        BasisChange::new(self.map.op.rotation)
+    }
+}
 
 impl<FromCenter, FromFrame, ToCenter, ToFrame, Op>
     Transform<FromCenter, FromFrame, ToCenter, ToFrame, Op>
@@ -392,23 +536,25 @@ where
     where
         C::Params: Clone,
     {
-        let [x, y, z] = self
-            .op
-            .apply_array([pos.x().value(), pos.y().value(), pos.z().value()]);
-        Position::new_with_params(pos.center_params().clone(), x, y, z)
+        Position::from_array(pos.center_params().clone(), self.op * *pos.as_array())
     }
 
-    /// Changes the basis of a free vector from `F1` to `F2` and preserves its unit.
-    ///
-    /// Coordinate derivatives in moving frames require the derivative of the
-    /// basis map and, where applicable, the velocity of the destination origin.
-    #[inline]
+    /// Extracts the typed linear map of this transform.
+    #[must_use]
+    pub const fn basis_change(&self) -> BasisChange<F1, F2> {
+        BasisChange::new(self.op)
+    }
+
+    /// Changes the basis of a free vector.
     #[must_use]
     pub fn apply_vector<U: Unit>(self, vector: Vector<F1, U>) -> Vector<F2, U> {
-        let [x, y, z] =
-            self.op
-                .apply_array([vector.x().value(), vector.y().value(), vector.z().value()]);
-        Vector::new(x, y, z)
+        self.basis_change().apply_vector(vector)
+    }
+
+    /// Changes the basis of a direction.
+    #[must_use]
+    pub fn apply_direction(self, direction: Direction<F1>) -> Direction<F2> {
+        self.basis_change().apply_direction(direction)
     }
 
     /// Returns the inverse frame transform (`F2 → F1`, same center).
@@ -453,14 +599,7 @@ where
     #[inline]
     #[must_use]
     pub fn apply(self, pos: Position<C1, F, U>) -> Position<C2, F, U> {
-        let [x, y, z] = self
-            .op
-            .apply_array([pos.x().value(), pos.y().value(), pos.z().value()]);
-        Position::new(
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+        Position::from_array((), self.op * *pos.as_array())
     }
 
     /// Returns the inverse center transform (`C2 → C1`, same frame).
@@ -504,14 +643,25 @@ where
     #[inline]
     #[must_use]
     pub fn apply(self, pos: Position<C1, F1, U>) -> Position<C2, F2, U> {
-        let [x, y, z] = self
-            .op
-            .apply_point([pos.x().value(), pos.y().value(), pos.z().value()]);
-        Position::new(
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+        Position::from_array((), self.op * *pos.as_array())
+    }
+
+    /// Extracts the basis change independently of the origin shift.
+    #[must_use]
+    pub const fn basis_change(&self) -> BasisChange<F1, F2> {
+        BasisChange::new(self.op.rotation)
+    }
+
+    /// Changes the basis of a free vector. The origin shift has no effect.
+    #[must_use]
+    pub fn apply_vector<V: Unit>(self, vector: Vector<F1, V>) -> Vector<F2, V> {
+        self.basis_change().apply_vector(vector)
+    }
+
+    /// Changes the basis of a unit direction. The origin shift has no effect.
+    #[must_use]
+    pub fn apply_direction(self, direction: Direction<F1>) -> Direction<F2> {
+        self.basis_change().apply_direction(direction)
     }
 
     /// Returns the inverse rigid transform.

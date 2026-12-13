@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn test_icrs_direction_new() {
-        let d = Direction::<ICRS>::new(120.0 * DEG, 45.0 * DEG);
+        let d = Direction::<ICRS>::new(120.0 * DEG, 45.0 * DEG).unwrap();
         assert_eq!(d.ra(), 120.0 * DEG);
         assert_eq!(d.dec(), 45.0 * DEG);
     }
@@ -621,21 +621,21 @@ mod tests {
     #[test]
     fn test_horizontal_direction_new() {
         // IAU convention: polar first → new(alt, az)
-        let d = Direction::<Horizontal>::new(30.0 * DEG, 180.0 * DEG);
+        let d = Direction::<Horizontal>::new(30.0 * DEG, 180.0 * DEG).unwrap();
         assert_eq!(d.alt(), 30.0 * DEG);
         assert_eq!(d.az(), 180.0 * DEG);
     }
 
     #[test]
     fn test_ecliptic_direction_new() {
-        let d = Direction::<EclipticMeanJ2000>::new(270.0 * DEG, -10.0 * DEG);
+        let d = Direction::<EclipticMeanJ2000>::new(270.0 * DEG, -10.0 * DEG).unwrap();
         assert_eq!(d.lon(), 270.0 * DEG);
         assert_eq!(d.lat(), -10.0 * DEG);
     }
 
     #[test]
     fn test_galactic_direction_new() {
-        let d = Direction::<Galactic>::new(45.0 * DEG, 20.0 * DEG);
+        let d = Direction::<Galactic>::new(45.0 * DEG, 20.0 * DEG).unwrap();
         assert_eq!(d.l(), 45.0 * DEG);
         assert_eq!(d.b(), 20.0 * DEG);
     }
@@ -643,12 +643,12 @@ mod tests {
     #[test]
     fn test_direction_canonicalization() {
         // RA wraps: 370° → 10°
-        let d = Direction::<ICRS>::new(370.0 * DEG, 45.0 * DEG);
+        let d = Direction::<ICRS>::new(370.0 * DEG, 45.0 * DEG).unwrap();
         assert!((d.ra().value() - 10.0).abs() < 1e-10);
         assert_eq!(d.dec(), 45.0 * DEG);
 
         // Dec folds: 100° → 80° (and RA shifts by 180°)
-        let d = Direction::<ICRS>::new(0.0 * DEG, 100.0 * DEG);
+        let d = Direction::<ICRS>::new(0.0 * DEG, 100.0 * DEG).unwrap();
         assert!((d.dec().value() - 80.0).abs() < 1e-10);
     }
 
@@ -666,14 +666,15 @@ mod tests {
 
     #[test]
     fn test_icrs_position_new() {
-        let p = Position::<TestCenter, ICRS, Parsec>::new(120.0 * DEG, 45.0 * DEG, 10.0);
+        let p = Position::<TestCenter, ICRS, Parsec>::new(120.0 * DEG, 45.0 * DEG, 10.0).unwrap();
         assert_eq!(p.ra(), 120.0 * DEG);
         assert_eq!(p.dec(), 45.0 * DEG);
     }
 
     #[test]
     fn test_horizontal_position_new() {
-        let p = Position::<TestCenter, Horizontal, Kilometer>::new(30.0 * DEG, 180.0 * DEG, 100.0);
+        let p = Position::<TestCenter, Horizontal, Kilometer>::new(30.0 * DEG, 180.0 * DEG, 100.0)
+            .unwrap();
         assert_eq!(p.alt(), 30.0 * DEG);
         assert_eq!(p.az(), 180.0 * DEG);
     }

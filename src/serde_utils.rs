@@ -3,7 +3,7 @@
 //! These helpers consolidate the boilerplate that appears in every
 //! `*_serde.rs` module across the crate: per-field duplicate guards,
 //! missing-field unwrapping, and unknown-field skipping inside hand-written
-//! `Visitor::visit_map` bodies. They also expose [`is_zero_sized`] for the
+//! `Visitor::visit_map` bodies. They also expose [`has_center_params`] for the
 //! `center_params` skip-serialize logic shared by all coordinate types.
 //!
 //! The helpers are `pub(crate)` only — they are an internal implementation
@@ -12,9 +12,22 @@
 use serde::de::{self, MapAccess};
 use serde::Deserialize;
 
-/// Returns `true` if `T` is a zero-sized type (for `skip_serializing_if`).
-pub(crate) fn is_zero_sized<T>(_: &T) -> bool {
-    core::mem::size_of::<T>() == 0
+/// Unit parameters identify a stateless center. Other types carry explicit
+/// context, even when their in-memory representation is zero sized.
+pub(crate) fn has_center_params<T: 'static>(_: &T) -> bool {
+    core::any::TypeId::of::<T>() != core::any::TypeId::of::<()>()
+}
+
+pub(crate) fn read_center_params<T, E>(params: Option<T>) -> Result<T, E>
+where
+    T: Default + 'static,
+    E: de::Error,
+{
+    match params {
+        Some(params) => Ok(params),
+        None if core::any::TypeId::of::<T>() == core::any::TypeId::of::<()>() => Ok(T::default()),
+        None => Err(E::missing_field("center_params")),
+    }
 }
 
 /// Deserialize the next value from `map` and store it in `slot`, erroring

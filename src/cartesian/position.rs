@@ -101,7 +101,7 @@ impl core::fmt::Display for CenterParamsMismatchError {
         write!(
             f,
             "center parameter mismatch in `{}`: \
-             positions reference different parameterized centers \
+             reference contexts specify different center parameters \
              (e.g., different observer sites)",
             self.operation
         )

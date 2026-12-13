@@ -104,19 +104,19 @@ pub(crate) fn derive_reference_frame_impl(input: DeriveInput) -> syn::Result<Tok
                             #[doc = #polar_doc]
                             #[inline]
                             pub fn #polar_ident(&self) -> ::qtty::angular::Degrees {
-                                self.lat
+                                self.latitude()
                             }
 
                             #[doc = #azimuth_doc]
                             #[inline]
                             pub fn #azimuth_ident(&self) -> ::qtty::angular::Degrees {
-                                self.lon
+                                self.longitude()
                             }
 
                             #[doc = #distance_doc]
                             #[inline]
                             pub fn #distance_ident(&self) -> ::qtty::Quantity<U> {
-                                self.height
+                                self.ellipsoidal_height()
                             }
                         }
                     }
@@ -133,22 +133,20 @@ pub(crate) fn derive_reference_frame_impl(input: DeriveInput) -> syn::Result<Tok
                         pub fn new(
                             #first_param: ::qtty::angular::Degrees,
                             #second_param: ::qtty::angular::Degrees,
-                        ) -> Self {
-                            let (polar, azimuth) =
-                                ::affn::spherical::canonicalize_polar_azimuth(#polar_arg, #azimuth_arg);
-                            Self::new_unchecked(polar, azimuth)
+                        ) -> ::core::result::Result<Self, ::affn::NumericalError> {
+                            Self::try_new(#polar_arg, #azimuth_arg)
                         }
 
                         #[doc = #polar_doc]
                         #[inline]
                         pub fn #polar_ident(&self) -> ::qtty::angular::Degrees {
-                            self.polar
+                            self.polar_angle()
                         }
 
                         #[doc = #azimuth_doc]
                         #[inline]
                         pub fn #azimuth_ident(&self) -> ::qtty::angular::Degrees {
-                            self.azimuth
+                            self.azimuth_angle()
                         }
                     }
 
@@ -162,13 +160,13 @@ pub(crate) fn derive_reference_frame_impl(input: DeriveInput) -> syn::Result<Tok
                         #[doc = #polar_doc]
                         #[inline]
                         pub fn #polar_ident(&self) -> ::qtty::angular::Degrees {
-                            self.polar
+                            self.polar_angle()
                         }
 
                         #[doc = #azimuth_doc]
                         #[inline]
                         pub fn #azimuth_ident(&self) -> ::qtty::angular::Degrees {
-                            self.azimuth
+                            self.azimuth_angle()
                         }
                     }
 
@@ -185,7 +183,7 @@ pub(crate) fn derive_reference_frame_impl(input: DeriveInput) -> syn::Result<Tok
                             #first_param: ::qtty::angular::Degrees,
                             #second_param: ::qtty::angular::Degrees,
                             distance: T,
-                        ) -> Self {
+                        ) -> ::core::result::Result<Self, ::affn::NumericalError> {
                             Self::new_with_params((), #polar_arg, #azimuth_arg, distance.into())
                         }
                     }

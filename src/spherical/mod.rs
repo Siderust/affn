@@ -19,7 +19,13 @@ pub use direction::Direction;
 /// Canonicalize an azimuthal angle to the range `[0°, 360°)`.
 #[inline]
 pub fn canonicalize_azimuth(angle: qtty::angular::Degrees) -> qtty::angular::Degrees {
-    angle.normalize()
+    let azimuth = angle.normalize();
+    // A negative subnormal angle can round to a full turn after wrapping.
+    if azimuth >= qtty::angular::Degrees::FULL_TURN {
+        qtty::angular::Degrees::new(0.0)
+    } else {
+        azimuth
+    }
 }
 
 /// Canonicalize a polar angle to the range `[-90°, +90°]`.
@@ -58,7 +64,7 @@ pub fn canonicalize_polar_azimuth(
     use qtty::angular::Degrees;
 
     let wrapped = polar.wrap_signed();
-    let mut azimuth = azimuth;
+    let mut azimuth = canonicalize_azimuth(azimuth);
 
     let polar = if wrapped > Degrees::new(90.0) {
         azimuth += Degrees::new(180.0);
@@ -70,7 +76,7 @@ pub fn canonicalize_polar_azimuth(
         wrapped
     };
 
-    (polar, azimuth.normalize())
+    (polar, canonicalize_azimuth(azimuth))
 }
 
 /// Converts Cartesian unit-vector components (x, y, z) to spherical angles.
@@ -90,7 +96,7 @@ pub(crate) fn xyz_to_polar_azimuth(
     use qtty::angular::Degrees;
     let z_clamped = z.clamp(-1.0, 1.0);
     let polar = Degrees::new(z_clamped.asin().to_degrees());
-    let azimuth = Degrees::new(y.atan2(x).to_degrees()).normalize();
+    let azimuth = canonicalize_azimuth(Degrees::new(y.atan2(x).to_degrees()));
     (polar, azimuth)
 }
 

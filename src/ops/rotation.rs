@@ -19,7 +19,10 @@ use qtty::Transcendental;
 ///
 /// - Right-handed coordinate system assumed.
 /// - Matrix applied as `y = R * x` (column vector convention).
-/// - Transpose of a rotation matrix is its inverse.
+/// - The stored matrix has positive orientation, with orthogonality and
+///   determinant residuals below `1e-12`. Its transpose is the inverse to
+///   that numerical accuracy. Composition restores orthogonality when the
+///   product exceeds the roundoff threshold.
 ///
 /// # Example
 ///
@@ -56,6 +59,9 @@ impl Rotation3 {
     /// Returns an error if `m` is not a proper rotation matrix (i.e., `Mᵀ·M` is not
     /// close to the identity within tolerance `1e-7`, or `det(M)` is not close to +1).
     ///
+    /// Accepted matrices with residuals above roundoff are orthonormalized
+    /// by preserving the first axis and the plane of the first two axes.
+    ///
     /// # Arguments
     /// - `m`: A 3x3 array in row-major order where `m[row][col]`.
     #[inline]
@@ -66,26 +72,51 @@ impl Rotation3 {
             return Err(crate::NumericalError::NonFiniteInput);
         }
 
-        // Check Mᵀ·M ≈ I
-        for i in 0..3 {
-            for j in 0..3 {
-                let dot: f64 = m[0][i] * m[0][j] + m[1][i] * m[1][j] + m[2][i] * m[2][j];
-                let expected = if i == j { 1.0 } else { 0.0 };
-                if !dot.is_finite() || (dot - expected).abs() > TOL {
-                    return Err(crate::NumericalError::InvalidRotation);
-                }
-            }
-        }
-
-        // Check det(M) ≈ +1
-        let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-        if !det.is_finite() || (det - 1.0).abs() > TOL {
+        let columns = Self::columns(m);
+        let [x, y, z] = columns;
+        let determinant = x.cross(&y).dot(&z);
+        if !Self::orthogonal(columns, TOL) || (determinant - 1.0).abs() > TOL {
             return Err(crate::NumericalError::InvalidRotation);
         }
 
-        Ok(Self { m })
+        Ok(Self::restore_if_needed(m, columns))
+    }
+
+    #[inline]
+    fn columns(m: [[f64; 3]; 3]) -> [XYZ<f64>; 3] {
+        core::array::from_fn(|i| XYZ::new(m[0][i], m[1][i], m[2][i]))
+    }
+
+    #[inline]
+    fn orthogonal([x, y, z]: [XYZ<f64>; 3], tolerance: f64) -> bool {
+        (x.dot(&x) - 1.0).abs() <= tolerance
+            && (y.dot(&y) - 1.0).abs() <= tolerance
+            && (z.dot(&z) - 1.0).abs() <= tolerance
+            && x.dot(&y).abs() <= tolerance
+            && x.dot(&z).abs() <= tolerance
+            && y.dot(&z).abs() <= tolerance
+    }
+
+    #[inline]
+    fn restore_if_needed(m: [[f64; 3]; 3], columns: [XYZ<f64>; 3]) -> Self {
+        if Self::orthogonal(columns, 16.0 * f64::EPSILON) {
+            return Self { m };
+        }
+
+        // Both callers supply nearly orthonormal, positively oriented columns.
+        // Orthogonalize the first two, then construct the right-handed third.
+        // The intermediate norms are near one, so direct normalization is safe.
+        let [x, y, _] = columns;
+        let x = x.normalize_unchecked();
+        let y = y.sub(&x.scale(x.dot(&y))).normalize_unchecked();
+        let z = x.cross(&y);
+        Self {
+            m: [
+                [x.x(), y.x(), z.x()],
+                [x.y(), y.y(), z.y()],
+                [x.z(), y.z(), z.z()],
+            ],
+        }
     }
 
     /// Creates a rotation from an axis-angle representation.
@@ -563,7 +594,7 @@ impl core::ops::Mul for Rotation3 {
                 row[0] * rhs.m[0][j] + row[1] * rhs.m[1][j] + row[2] * rhs.m[2][j]
             })
         });
-        Self { m }
+        Self::restore_if_needed(m, Self::columns(m))
     }
 }
 

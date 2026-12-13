@@ -524,8 +524,8 @@ mod tests {
         assert!(unchecked.y().abs() < 1e-12);
 
         let spherical = unchecked.to_spherical();
-        assert!((spherical.polar.value()).abs() < 1e-12);
-        assert!((spherical.azimuth.value()).abs() < 1e-12);
+        assert!((spherical.polar_angle().value()).abs() < 1e-12);
+        assert!((spherical.azimuth_angle().value()).abs() < 1e-12);
     }
 
     #[test]

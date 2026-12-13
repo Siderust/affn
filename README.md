@@ -300,10 +300,10 @@ let geodetic = Position::<Geocentric, affn::frames::ECEF, Meter>::new(
     -17.89 * DEG,
     28.76 * DEG,
     2200.0 * M,
-);
-let cart = geodetic.to_cartesian::<Meter>();
-let roundtrip = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart);
-assert!((roundtrip.height.value() - geodetic.height.value()).abs() < 1e-6);
+).unwrap();
+let cart = geodetic.to_cartesian::<Meter>().unwrap();
+let roundtrip = Position::<Geocentric, affn::frames::ECEF, Meter>::from_cartesian(&cart).unwrap();
+assert!((roundtrip.ellipsoidal_height().value() - geodetic.ellipsoidal_height().value()).abs() < 1e-6);
 # }
 ```
 

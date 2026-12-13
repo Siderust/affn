@@ -3,7 +3,6 @@
 use super::Direction;
 use crate::frames::SphericalNaming;
 use crate::serde_utils::{collect_field, skip_unknown, take_required};
-use crate::spherical::canonicalize_polar_azimuth;
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::angular::Degrees;
@@ -62,8 +61,7 @@ impl<'de, F: SphericalNaming> Deserialize<'de> for Direction<F> {
                 let polar = take_required(polar, polar_name)?;
                 let azimuth = take_required(azimuth, azimuth_name)?;
 
-                let (polar, azimuth) = canonicalize_polar_azimuth(polar, azimuth);
-                Ok(Direction::new_unchecked(polar, azimuth))
+                Direction::try_new(polar, azimuth).map_err(serde::de::Error::custom)
             }
         }
 

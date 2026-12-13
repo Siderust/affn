@@ -204,5 +204,45 @@ fn bench_rotation_ops(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_rotation_ops);
+fn bench_typed_rotation(c: &mut Criterion) {
+    use affn::cartesian::{Direction, Position, Vector};
+    use affn::transform::{BasisChange, FrameTransform};
+    use affn::{DeriveReferenceCenter, DeriveReferenceFrame};
+    use qtty::units::Meter;
+
+    #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    struct From;
+    #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    struct To;
+    #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    struct Origin;
+
+    let rotation = Rotation3::rz(Radians::new(0.35)).unwrap();
+    let coefficients = *rotation.as_matrix();
+    let basis = BasisChange::<From, To>::new(rotation);
+    let frame = FrameTransform::<Origin, From, To>::new(rotation);
+    let dir = Direction::<From>::new(1.0, 2.0, 3.0).unwrap();
+    let vector = Vector::<From, Meter>::new(1.0, 2.0, 3.0);
+    let point = Position::<Origin, From, Meter>::new(1.0, 2.0, 3.0);
+
+    let mut group = c.benchmark_group("typed_rotation");
+    group.bench_function("from_matrix", |b| {
+        b.iter(|| Rotation3::try_from_matrix(black_box(coefficients)).unwrap())
+    });
+    group.bench_function("active_direction", |b| {
+        b.iter(|| black_box(rotation) * black_box(dir))
+    });
+    group.bench_function("passive_direction", |b| {
+        b.iter(|| black_box(basis).apply_direction(black_box(dir)))
+    });
+    group.bench_function("passive_vector", |b| {
+        b.iter(|| black_box(frame).apply_vector(black_box(vector)))
+    });
+    group.bench_function("passive_point", |b| {
+        b.iter(|| black_box(frame).apply(black_box(point)))
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_rotation_ops, bench_typed_rotation);
 criterion_main!(benches);

@@ -206,28 +206,30 @@ fn test_cartesian_position_origin_serde() {
 
 #[test]
 fn test_spherical_direction_serde_roundtrip() {
-    let dir = SphericalDirection::<TestFrame>::new_unchecked(45.0 * DEG, 90.0 * DEG);
+    let dir = SphericalDirection::<TestFrame>::from_canonical(45.0 * DEG, 90.0 * DEG).unwrap();
 
     let json = serde_json::to_string(&dir).expect("serialize SphericalDirection");
     let deserialized: SphericalDirection<TestFrame> =
         serde_json::from_str(&json).expect("deserialize SphericalDirection");
 
-    assert!((dir.polar.value() - deserialized.polar.value()).abs() < 1e-12);
-    assert!((dir.azimuth.value() - deserialized.azimuth.value()).abs() < 1e-12);
+    assert!((dir.polar_angle().value() - deserialized.polar_angle().value()).abs() < 1e-12);
+    assert!((dir.azimuth_angle().value() - deserialized.azimuth_angle().value()).abs() < 1e-12);
 }
 
 #[test]
 fn test_spherical_direction_poles_serde() {
-    let north_pole = SphericalDirection::<TestFrame>::new_unchecked(90.0 * DEG, 0.0 * DEG);
-    let south_pole = SphericalDirection::<TestFrame>::new_unchecked(-90.0 * DEG, 0.0 * DEG);
+    let north_pole =
+        SphericalDirection::<TestFrame>::from_canonical(90.0 * DEG, 0.0 * DEG).unwrap();
+    let south_pole =
+        SphericalDirection::<TestFrame>::from_canonical(-90.0 * DEG, 0.0 * DEG).unwrap();
 
     for dir in [north_pole, south_pole] {
         let json = serde_json::to_string(&dir).expect("serialize pole");
         let deserialized: SphericalDirection<TestFrame> =
             serde_json::from_str(&json).expect("deserialize pole");
 
-        assert!((dir.polar.value() - deserialized.polar.value()).abs() < 1e-12);
-        assert!((dir.azimuth.value() - deserialized.azimuth.value()).abs() < 1e-12);
+        assert!((dir.polar_angle().value() - deserialized.polar_angle().value()).abs() < 1e-12);
+        assert!((dir.azimuth_angle().value() - deserialized.azimuth_angle().value()).abs() < 1e-12);
     }
 }
 
@@ -235,14 +237,15 @@ fn test_spherical_direction_poles_serde() {
 fn test_spherical_direction_equator_serde() {
     // Test points on the equator at various azimuths
     for azimuth in [0.0, 90.0, 180.0, 270.0, 359.9] {
-        let dir = SphericalDirection::<TestFrame>::new_unchecked(0.0 * DEG, azimuth * DEG);
+        let dir =
+            SphericalDirection::<TestFrame>::from_canonical(0.0 * DEG, azimuth * DEG).unwrap();
 
         let json = serde_json::to_string(&dir).expect("serialize equator point");
         let deserialized: SphericalDirection<TestFrame> =
             serde_json::from_str(&json).expect("deserialize equator point");
 
-        assert!((dir.polar.value() - deserialized.polar.value()).abs() < 1e-12);
-        assert!((dir.azimuth.value() - deserialized.azimuth.value()).abs() < 1e-12);
+        assert!((dir.polar_angle().value() - deserialized.polar_angle().value()).abs() < 1e-12);
+        assert!((dir.azimuth_angle().value() - deserialized.azimuth_angle().value()).abs() < 1e-12);
     }
 }
 
@@ -252,19 +255,20 @@ fn test_spherical_direction_equator_serde() {
 
 #[test]
 fn test_spherical_position_serde_roundtrip() {
-    let pos = SphericalPosition::<TestCenter, TestFrame, Kilometer>::new_unchecked(
+    let pos = SphericalPosition::<TestCenter, TestFrame, Kilometer>::from_canonical(
         45.0 * DEG,
         90.0 * DEG,
         1000.0 * KM,
-    );
+    )
+    .unwrap();
 
     let json = serde_json::to_string(&pos).expect("serialize SphericalPosition");
     let deserialized: SphericalPosition<TestCenter, TestFrame, Kilometer> =
         serde_json::from_str(&json).expect("deserialize SphericalPosition");
 
-    assert!((pos.polar.value() - deserialized.polar.value()).abs() < 1e-12);
-    assert!((pos.azimuth.value() - deserialized.azimuth.value()).abs() < 1e-12);
-    assert_eq!(pos.distance, deserialized.distance);
+    assert!((pos.polar_angle().value() - deserialized.polar_angle().value()).abs() < 1e-12);
+    assert!((pos.azimuth_angle().value() - deserialized.azimuth_angle().value()).abs() < 1e-12);
+    assert_eq!(pos.radial_distance(), deserialized.radial_distance());
 }
 
 #[test]
@@ -274,20 +278,20 @@ fn test_spherical_position_with_params_serde_roundtrip() {
         y: 2.0,
         z: 3.0,
     };
-    let pos = SphericalPosition::<ParameterizedCenter, TestFrame, AstronomicalUnit>::new_unchecked_with_params(
+    let pos = SphericalPosition::<ParameterizedCenter, TestFrame, AstronomicalUnit>::from_canonical_with_params(
         params.clone(),
         30.0 * DEG,
         60.0 * DEG,
         1.5 * AU,
-    );
+    ).unwrap();
 
     let json = serde_json::to_string(&pos).expect("serialize SphericalPosition with params");
     let deserialized: SphericalPosition<ParameterizedCenter, TestFrame, AstronomicalUnit> =
         serde_json::from_str(&json).expect("deserialize SphericalPosition with params");
 
-    assert!((pos.polar.value() - deserialized.polar.value()).abs() < 1e-12);
-    assert!((pos.azimuth.value() - deserialized.azimuth.value()).abs() < 1e-12);
-    assert_eq!(pos.distance, deserialized.distance);
+    assert!((pos.polar_angle().value() - deserialized.polar_angle().value()).abs() < 1e-12);
+    assert!((pos.azimuth_angle().value() - deserialized.azimuth_angle().value()).abs() < 1e-12);
+    assert_eq!(pos.radial_distance(), deserialized.radial_distance());
     assert_eq!(pos.center_params(), deserialized.center_params());
 }
 
@@ -429,15 +433,16 @@ fn test_ellipsoidal_position_serde_roundtrip() {
         Degrees::new(10.5),
         Degrees::new(48.2),
         qtty::Quantity::<Meter>::new(350.0),
-    );
+    )
+    .unwrap();
 
     let json = serde_json::to_string(&pos).expect("serialize ellipsoidal Position");
     let deserialized: EllipsoidalPosition<TestCenter, TestFrame, Meter> =
         serde_json::from_str(&json).expect("deserialize ellipsoidal Position");
 
-    assert_eq!(pos.lon, deserialized.lon);
-    assert_eq!(pos.lat, deserialized.lat);
-    assert_eq!(pos.height, deserialized.height);
+    assert_eq!(pos.longitude(), deserialized.longitude());
+    assert_eq!(pos.latitude(), deserialized.latitude());
+    assert_eq!(pos.ellipsoidal_height(), deserialized.ellipsoidal_height());
 }
 
 #[test]
@@ -456,7 +461,8 @@ fn test_ellipsoidal_position_serde_with_center_params() {
         Degrees::new(-74.0),
         Degrees::new(40.7),
         qtty::Quantity::<Meter>::new(10.0),
-    );
+    )
+    .unwrap();
 
     let json = serde_json::to_string(&pos).expect("serialize ellipsoidal Position with params");
     assert!(json.contains("center_params"));
@@ -464,9 +470,9 @@ fn test_ellipsoidal_position_serde_with_center_params() {
         serde_json::from_str(&json).expect("deserialize ellipsoidal Position with params");
 
     assert_eq!(pos.center_params(), deserialized.center_params());
-    assert_eq!(pos.lon, deserialized.lon);
-    assert_eq!(pos.lat, deserialized.lat);
-    assert_eq!(pos.height, deserialized.height);
+    assert_eq!(pos.longitude(), deserialized.longitude());
+    assert_eq!(pos.latitude(), deserialized.latitude());
+    assert_eq!(pos.ellipsoidal_height(), deserialized.ellipsoidal_height());
 }
 
 #[test]
@@ -547,4 +553,87 @@ fn test_conic_orientation_serde_rejects_non_finite() {
     let bad_json = r#"{"inclination": 0.0, "longitude_of_ascending_node": 0.0, "argument_of_periapsis": "inf"}"#;
     let result = serde_json::from_str::<ConicOrientation<EclipticMeanJ2000>>(bad_json);
     assert!(result.is_err());
+}
+
+#[test]
+fn missing_runtime_center_context_is_rejected_in_all_position_schemas() {
+    use affn::ellipsoidal;
+
+    let cartesian = Position::<TestCenter, TestFrame, Meter>::new(1.0, 2.0, 3.0);
+    let spherical = SphericalPosition::<TestCenter, TestFrame, Meter>::new_with_params(
+        (),
+        10.0 * DEG,
+        20.0 * DEG,
+        3.0 * M,
+    )
+    .unwrap();
+    let ellipsoidal =
+        ellipsoidal::Position::<TestCenter, TestFrame, Meter>::new(10.0 * DEG, 20.0 * DEG, 3.0 * M)
+            .unwrap();
+    let cartesian_json = serde_json::to_string(&cartesian).unwrap();
+    let spherical_json = serde_json::to_string(&spherical).unwrap();
+    let ellipsoidal_json = serde_json::to_string(&ellipsoidal).unwrap();
+
+    let errors = [
+        serde_json::from_str::<Position<ParameterizedCenter, TestFrame, Meter>>(&cartesian_json)
+            .unwrap_err(),
+        serde_json::from_str::<SphericalPosition<ParameterizedCenter, TestFrame, Meter>>(
+            &spherical_json,
+        )
+        .unwrap_err(),
+        serde_json::from_str::<ellipsoidal::Position<ParameterizedCenter, TestFrame, Meter>>(
+            &ellipsoidal_json,
+        )
+        .unwrap_err(),
+    ];
+    for error in errors {
+        assert!(error.to_string().contains("missing field `center_params`"));
+    }
+
+    assert!(
+        serde_json::from_str::<Position<TestCenter, TestFrame, Meter>>(&cartesian_json).is_ok()
+    );
+    assert!(
+        serde_json::from_str::<SphericalPosition<TestCenter, TestFrame, Meter>>(&spherical_json)
+            .is_ok()
+    );
+    assert!(
+        serde_json::from_str::<ellipsoidal::Position<TestCenter, TestFrame, Meter>>(
+            &ellipsoidal_json
+        )
+        .is_ok()
+    );
+
+    let mut invalid = serde_json::to_value(spherical).unwrap();
+    invalid[TestFrame::distance_name()] = serde_json::to_value(-3.0 * M).unwrap();
+    assert!(
+        serde_json::from_value::<SphericalPosition<TestCenter, TestFrame, Meter>>(invalid).is_err()
+    );
+}
+
+#[test]
+fn zero_sized_runtime_context_is_explicit() {
+    #[derive(Debug, Copy, Clone)]
+    struct ContextCenter;
+
+    #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+    struct ExplicitIdentity;
+
+    impl ReferenceCenter for ContextCenter {
+        type Params = ExplicitIdentity;
+
+        fn center_name() -> &'static str {
+            "ContextCenter"
+        }
+    }
+
+    type ContextPoint = Position<ContextCenter, TestFrame, Meter>;
+    let point = ContextPoint::new_with_params(ExplicitIdentity, 1.0, 2.0, 3.0);
+    let mut json = serde_json::to_value(point).unwrap();
+    assert!(json.get("center_params").is_some());
+    assert!(serde_json::from_value::<ContextPoint>(json.clone()).is_ok());
+
+    json.as_object_mut().unwrap().remove("center_params");
+    let error = serde_json::from_value::<ContextPoint>(json).unwrap_err();
+    assert!(error.to_string().contains("missing field `center_params`"));
 }

@@ -1,6 +1,8 @@
 //! 2D rotation operator.
 
 use qtty::angular::Radians;
+#[cfg(not(feature = "std"))]
+use qtty::Real;
 
 /// A 2x2 rotation matrix for planar orientation transforms.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,6 +18,8 @@ impl Rotation2 {
 
     /// Creates a rotation from finite row-major coefficients whose columns
     /// are orthonormal and whose determinant is +1, within `1e-7`.
+    /// The stored rotation uses the normalized first column and its
+    /// perpendicular, so its orthogonality residual is below `1e-12`.
     #[inline]
     pub fn from_matrix(m: [[f64; 2]; 2]) -> Result<Self, crate::NumericalError> {
         const TOL: f64 = 1e-7;
@@ -32,7 +36,21 @@ impl Rotation2 {
         if !residuals.iter().all(|value| value.abs() <= TOL) {
             return Err(crate::NumericalError::InvalidRotation);
         }
-        Ok(Self { m })
+        Ok(Self::from_first_column(a, c))
+    }
+
+    #[inline]
+    fn from_first_column(c: f64, s: f64) -> Self {
+        let squared_norm = c * c + s * s;
+        let (c, s) = if (squared_norm - 1.0).abs() > 16.0 * f64::EPSILON {
+            let norm = squared_norm.sqrt();
+            (c / norm, s / norm)
+        } else {
+            (c, s)
+        };
+        Self {
+            m: [[c, -s], [s, c]],
+        }
     }
 
     /// Creates a 2D counter-clockwise rotation from a finite angle.
@@ -99,10 +117,8 @@ impl core::ops::Mul for Rotation2 {
 
     #[inline]
     fn mul(self, rhs: Self) -> Self::Output {
-        let m = self
-            .m
-            .map(|row| core::array::from_fn(|j| row[0] * rhs.m[0][j] + row[1] * rhs.m[1][j]));
-        Self { m }
+        let [c, s] = self.apply_array([rhs.m[0][0], rhs.m[1][0]]);
+        Self::from_first_column(c, s)
     }
 }
 
@@ -124,6 +140,8 @@ mod tests {
     use super::*;
     use core::f64::consts::{FRAC_PI_2, PI};
     use qtty::angular::Radians;
+    #[cfg(not(feature = "std"))]
+    use qtty::Real;
 
     fn approx_eq(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-12

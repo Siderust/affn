@@ -37,8 +37,8 @@ pub use position::{GeodeticConvergenceError, GeodeticError, Position};
 /// - `lon` → `[-180°, +180°)`
 /// - `lat` → `[-90°, +90°]` (pole-crossing reflected into longitude)
 pub(crate) fn normalize_lon_lat(lon_deg: f64, lat_deg: f64) -> (f64, f64) {
-    let mut lat = (lat_deg + 90.0).rem_euclid(360.0) - 90.0;
-    let mut lon = lon_deg;
+    let mut lat = (lat_deg.rem_euclid(360.0) + 90.0).rem_euclid(360.0) - 90.0;
+    let mut lon = lon_deg.rem_euclid(360.0);
 
     if lat > 90.0 {
         lat = 180.0 - lat;

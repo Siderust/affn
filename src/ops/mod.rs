@@ -144,46 +144,30 @@ forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry3<U>, XYZ<Quantity<U>> }
 // Coordinate-type impls: Position, Vector, Direction
 // =============================================================================
 
-/// Generates `Mul<Position<C,F,U>>` for an operator that transforms affine points.
-///
-/// The center, frame, and unit tags are preserved. The caller is responsible for
-/// reinterpreting the frame tag after the transform.
-macro_rules! impl_position_mul {
-    ($OpType:ty, $apply_fn:ident) => {
-        impl<C, F, U> core::ops::Mul<Position<C, F, U>> for $OpType
-        where
-            C: ReferenceCenter,
-            F: ReferenceFrame,
-            U: LengthUnit,
-            C::Params: Clone,
-        {
-            type Output = Position<C, F, U>;
+/// Rotates a point about its reference center within its existing frame.
+impl<C, F, U> core::ops::Mul<Position<C, F, U>> for Rotation3
+where
+    C: ReferenceCenter,
+    F: ReferenceFrame,
+    U: LengthUnit,
+{
+    type Output = Position<C, F, U>;
 
-            #[inline]
-            fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-                let [x, y, z] = self.$apply_fn([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-                Position::new_with_params(
-                    rhs.center_params().clone(),
-                    Quantity::<U>::new(x),
-                    Quantity::<U>::new(y),
-                    Quantity::<U>::new(z),
-                )
-            }
-        }
-
-        forward_ref_binop! {
-            impl[C, F, U] Mul, mul for $OpType, Position<C, F, U>
-            where (
-                C: ReferenceCenter,
-                F: ReferenceFrame,
-                U: LengthUnit,
-                C::Params: Copy,
-            )
-        }
-    };
+    #[inline]
+    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+        Position::from_array(rhs.center_params().clone(), self * *rhs.as_array())
+    }
 }
 
-impl_position_mul!(Rotation3, apply_array);
+forward_ref_binop! {
+    impl[C, F, U] Mul, mul for Rotation3, Position<C, F, U>
+    where (
+        C: ReferenceCenter,
+        F: ReferenceFrame,
+        U: LengthUnit,
+        C::Params: Copy,
+    )
+}
 
 // Translation3<U> and Isometry3<U> enforce that the translation unit matches
 // the position unit at compile time.
@@ -198,13 +182,7 @@ where
 
     #[inline]
     fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-        let [x, y, z] = self.apply_array([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-        Position::new_with_params(
-            rhs.center_params().clone(),
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+        Position::from_array(rhs.center_params().clone(), self * *rhs.as_array())
     }
 }
 
@@ -229,13 +207,7 @@ where
 
     #[inline]
     fn mul(self, rhs: Position<C, F, U>) -> Position<C, F, U> {
-        let [x, y, z] = self.apply_point([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-        Position::new_with_params(
-            rhs.center_params().clone(),
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+        Position::from_array(rhs.center_params().clone(), self * *rhs.as_array())
     }
 }
 
@@ -262,12 +234,7 @@ where
 
     #[inline]
     fn mul(self, rhs: Vector<F, U>) -> Vector<F, U> {
-        let [x, y, z] = self.apply_array([rhs.x().value(), rhs.y().value(), rhs.z().value()]);
-        Vector::new(
-            Quantity::<U>::new(x),
-            Quantity::<U>::new(y),
-            Quantity::<U>::new(z),
-        )
+        Vector::from_array(self * *rhs.as_array())
     }
 }
 

@@ -24,16 +24,11 @@ use qtty::Unit;
 ///
 /// Mathematically: `p' = R * p + t`
 ///
-/// # Sign Conventions for Center Transforms
+/// The additive offset `t` is expressed in the output basis. If `d` is
+/// the displacement from the source origin to the destination origin in the
+/// input basis, the offset is `-R * d`. Free vectors and directions use
+/// only the rotation.
 ///
-/// When shifting from center C1 to center C2:
-/// - The translation vector should be `pos(C2) - pos(C1)` expressed in the source frame.
-/// - Apply as: `p_in_C2 = p_in_C1 - (C1_to_hub) = p_in_C1 + shift`
-///   where `shift = -(C1_to_hub)` or equivalently `shift = hub_to_C1`.
-///
-/// **Convention adopted**: Translation is the position of the **new origin**
-/// expressed in the **old frame**, negated. Or equivalently, the vector that
-/// moves points FROM the old frame TO the new frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Isometry3<U: Unit = Meter> {
     /// The rotation component.
