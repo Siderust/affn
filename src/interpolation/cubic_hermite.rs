@@ -115,32 +115,30 @@ where
         if !abscissa.is_finite() {
             return Err(InterpolationError::NonFiniteAbscissa);
         }
-        let (min, max) = self.range();
-        if abscissa.cmp_abscissa(min).is_lt() || abscissa.cmp_abscissa(max).is_gt() {
-            return Err(InterpolationError::OutOfRange {
-                requested_raw: abscissa.diagnostic_raw(),
-                min_raw: min.diagnostic_raw(),
-                max_raw: max.diagnostic_raw(),
-            });
-        }
-
-        let segment = self.segment_index(abscissa);
-        let s0 = &self.samples[segment];
-        let s1 = &self.samples[segment + 1];
-        if abscissa.cmp_abscissa(s0.abscissa).is_eq() {
-            return Ok(HermiteTableEvaluation {
-                value: s0.value.clone(),
-                derivative: s0.derivative.clone(),
-                abscissa,
-            });
-        }
-        if abscissa.cmp_abscissa(s1.abscissa).is_eq() {
-            return Ok(HermiteTableEvaluation {
-                value: s1.value.clone(),
-                derivative: s1.derivative.clone(),
-                abscissa,
-            });
-        }
+        let next = match self
+            .samples
+            .binary_search_by(|sample| sample.abscissa.cmp_abscissa(abscissa))
+        {
+            Ok(index) => {
+                let sample = &self.samples[index];
+                return Ok(HermiteTableEvaluation {
+                    value: sample.value.clone(),
+                    derivative: sample.derivative.clone(),
+                    abscissa,
+                });
+            }
+            Err(next) if next > 0 && next < self.samples.len() => next,
+            Err(_) => {
+                let (min, max) = self.range();
+                return Err(InterpolationError::OutOfRange {
+                    requested_raw: abscissa.diagnostic_raw(),
+                    min_raw: min.diagnostic_raw(),
+                    max_raw: max.diagnostic_raw(),
+                });
+            }
+        };
+        let s0 = &self.samples[next - 1];
+        let s1 = &self.samples[next];
 
         let dx = s1.abscissa.delta_since(s0.abscissa);
         let tau = abscissa.normalize_between(s0.abscissa, s1.abscissa)?;
@@ -178,16 +176,6 @@ where
             self.samples[0].abscissa,
             self.samples[self.samples.len() - 1].abscissa,
         )
-    }
-
-    fn segment_index(&self, abscissa: A) -> usize {
-        match self
-            .samples
-            .binary_search_by(|sample| sample.abscissa.cmp_abscissa(abscissa))
-        {
-            Ok(index) => index.saturating_sub(1).min(self.samples.len() - 2),
-            Err(index) => (index - 1).min(self.samples.len() - 2),
-        }
     }
 }
 

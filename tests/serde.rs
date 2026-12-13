@@ -7,13 +7,19 @@
 
 use affn::cartesian::{Direction as CartesianDirection, Displacement, Position, Vector};
 use affn::centers::ReferenceCenter;
-use affn::conic::{ConicOrientation, OrientedConic, PeriapsisParam, SemiMajorAxisParam};
+#[cfg(feature = "astro")]
+use affn::conic::{ConicOrientation, OrientedConic};
+use affn::conic::{PeriapsisParam, SemiMajorAxisParam};
 #[cfg(feature = "astro")]
 use affn::frames::EclipticMeanJ2000;
 use affn::frames::{ReferenceFrame, SphericalNaming};
 use affn::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
-use qtty::units::{AstronomicalUnit, Kilometer, Meter, Second};
-use qtty::{Per, AU, DEG, KM, M};
+#[cfg(feature = "astro")]
+use qtty::units::AstronomicalUnit;
+use qtty::units::{Kilometer, Meter, Second};
+#[cfg(feature = "astro")]
+use qtty::AU;
+use qtty::{Per, DEG, KM, M};
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
@@ -152,10 +158,10 @@ fn test_cartesian_direction_unit_axes_serde() {
 
 #[test]
 fn test_cartesian_position_serde_roundtrip() {
-    let pos = Position::<TestCenter, TestFrame, AstronomicalUnit>::new(1.0, 2.0, 3.0);
+    let pos = Position::<TestCenter, TestFrame, Kilometer>::new(1.0, 2.0, 3.0);
 
     let json = serde_json::to_string(&pos).expect("serialize Position");
-    let deserialized: Position<TestCenter, TestFrame, AstronomicalUnit> =
+    let deserialized: Position<TestCenter, TestFrame, Kilometer> =
         serde_json::from_str(&json).expect("deserialize Position");
 
     assert_eq!(pos.x(), deserialized.x());
@@ -278,15 +284,17 @@ fn test_spherical_position_with_params_serde_roundtrip() {
         y: 2.0,
         z: 3.0,
     };
-    let pos = SphericalPosition::<ParameterizedCenter, TestFrame, AstronomicalUnit>::from_canonical_with_params(
-        params.clone(),
-        30.0 * DEG,
-        60.0 * DEG,
-        1.5 * AU,
-    ).unwrap();
+    let pos =
+        SphericalPosition::<ParameterizedCenter, TestFrame, Kilometer>::from_canonical_with_params(
+            params.clone(),
+            30.0 * DEG,
+            60.0 * DEG,
+            1.5 * KM,
+        )
+        .unwrap();
 
     let json = serde_json::to_string(&pos).expect("serialize SphericalPosition with params");
-    let deserialized: SphericalPosition<ParameterizedCenter, TestFrame, AstronomicalUnit> =
+    let deserialized: SphericalPosition<ParameterizedCenter, TestFrame, Kilometer> =
         serde_json::from_str(&json).expect("deserialize SphericalPosition with params");
 
     assert!((pos.polar_angle().value() - deserialized.polar_angle().value()).abs() < 1e-12);
@@ -372,10 +380,10 @@ fn test_negative_values_serde() {
 
 #[test]
 fn test_periapsis_param_serde_roundtrip() {
-    let conic = PeriapsisParam::try_new(1.25 * AU, 0.42).unwrap();
+    let conic = PeriapsisParam::try_new(1.25 * KM, 0.42).unwrap();
 
     let json = serde_json::to_string(&conic).expect("serialize PeriapsisParam");
-    let deserialized: PeriapsisParam<AstronomicalUnit> =
+    let deserialized: PeriapsisParam<Kilometer> =
         serde_json::from_str(&json).expect("deserialize PeriapsisParam");
 
     assert_eq!(conic, deserialized);
