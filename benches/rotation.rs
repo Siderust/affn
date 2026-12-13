@@ -292,10 +292,10 @@ fn bench_checked_geometry(c: &mut Criterion) {
         b.iter(|| black_box(transform).apply(black_box(point)).unwrap())
     });
     group.bench_function("matrix", |b| {
-        b.iter(|| black_box(basis).apply_matrix(black_box(&matrix)))
+        b.iter(|| black_box(&basis).apply_matrix(black_box(&matrix)))
     });
     group.bench_function("covariance", |b| {
-        b.iter(|| black_box(basis).apply_covariance(black_box(&covariance)))
+        b.iter(|| black_box(&basis).apply_covariance(black_box(&covariance)))
     });
     group.bench_function("radial_point", |b| {
         b.iter(|| {

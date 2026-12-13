@@ -308,14 +308,13 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
     }
 
     /// Applies `R M Rᵀ` to a matrix expressed in the source basis.
+    #[inline]
     #[must_use]
     pub fn apply_matrix(
-        self,
+        &self,
         matrix: &crate::matrix3::FrameMatrix3<From>,
     ) -> crate::matrix3::FrameMatrix3<To> {
-        crate::matrix3::FrameMatrix3::from_array(*self.rotation.as_matrix())
-            .congruence(matrix)
-            .relabel_frame_unchecked()
+        matrix.congruence_in(self.rotation.as_matrix())
     }
 
     /// Applies covariance congruence and preserves symmetry.
@@ -330,14 +329,13 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
     /// let covariance = SymmetricFrameMatrix3::<Destination>::from_diagonal([1.0; 3]);
     /// let _ = basis.apply_covariance(&covariance);
     /// ```
+    #[inline]
     #[must_use]
     pub fn apply_covariance(
-        self,
+        &self,
         covariance: &crate::matrix3::SymmetricFrameMatrix3<From>,
     ) -> crate::matrix3::SymmetricFrameMatrix3<To> {
-        crate::matrix3::FrameMatrix3::from_array(*self.rotation.as_matrix())
-            .congruence_symmetric(covariance)
-            .relabel_frame_unchecked()
+        covariance.congruence_in(self.rotation.as_matrix())
     }
 
     /// Exchanges the source and destination bases.

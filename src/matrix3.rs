@@ -144,20 +144,7 @@ impl<F> FrameMatrix3<F> {
     ///
     /// Both operands must be expressed in the same frame `F`.
     pub fn mat_mul(&self, rhs: &Self) -> Self {
-        let a = &self.data;
-        let b = &rhs.data;
-        let mut out = [[0.0_f64; 3]; 3];
-        for (i, out_row) in out.iter_mut().enumerate() {
-            for (k, &aik) in a[i].iter().enumerate() {
-                if aik == 0.0 {
-                    continue;
-                }
-                for (j, out_elt) in out_row.iter_mut().enumerate() {
-                    *out_elt += aik * b[k][j];
-                }
-            }
-        }
-        FrameMatrix3::from_array(out)
+        Self::from_array(multiply::<false>(&self.data, &rhs.data))
     }
 
     /// Add `other` into `self` element-wise, in place.
@@ -196,27 +183,56 @@ impl<F> FrameMatrix3<F> {
     /// The matrix `A` may be any linear map. A general similarity instead
     /// uses `A M A⁻¹`. Use a [typed basis change](crate::transform::BasisChange)
     /// to express a matrix in another reference frame.
+    #[inline]
     pub fn congruence(&self, m: &Self) -> Self {
-        self.mat_mul(m).mat_mul(&self.transpose())
+        m.congruence_in(&self.data)
     }
 
     /// Computes `A P Aᵀ` for symmetric `P`, retaining the frame and symmetry.
+    #[inline]
     pub fn congruence_symmetric(
         &self,
         covariance: &SymmetricFrameMatrix3<F>,
     ) -> SymmetricFrameMatrix3<F> {
-        let raw = self.congruence(&Self::from_array(*covariance.as_array()));
-        let data = raw.as_array();
-        SymmetricFrameMatrix3::from_upper([
-            [
-                data[0][0],
-                data[0][1].midpoint(data[1][0]),
-                data[0][2].midpoint(data[2][0]),
-            ],
-            [0.0, data[1][1], data[1][2].midpoint(data[2][1])],
-            [0.0, 0.0, data[2][2]],
-        ])
+        covariance.congruence_in(&self.data)
     }
+
+    #[inline]
+    pub(crate) fn congruence_in<G>(&self, map: &[[f64; 3]; 3]) -> FrameMatrix3<G> {
+        FrameMatrix3::from_array(congruence_data(map, &self.data))
+    }
+}
+
+#[inline]
+fn congruence_data(map: &[[f64; 3]; 3], matrix: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let left = multiply::<false>(map, matrix);
+    multiply::<true>(&left, map)
+}
+
+/// Multiplies two row-major matrices, optionally reading the right-hand
+/// operand transposed without materializing another matrix.
+#[inline]
+fn multiply<const TRANSPOSE_RHS: bool>(
+    left: &[[f64; 3]; 3],
+    right: &[[f64; 3]; 3],
+) -> [[f64; 3]; 3] {
+    let mut result = [[0.0; 3]; 3];
+    for (i, row) in result.iter_mut().enumerate() {
+        for (k, &a) in left[i].iter().enumerate() {
+            if a == 0.0 {
+                continue;
+            }
+            for (j, value) in row.iter_mut().enumerate() {
+                let b = if TRANSPOSE_RHS {
+                    right[j][k]
+                } else {
+                    right[k][j]
+                };
+                *value += a * b;
+            }
+        }
+    }
+    result
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +364,20 @@ impl<F> SymmetricFrameMatrix3<F> {
                 *v *= s;
             }
         }
+    }
+
+    #[inline]
+    pub(crate) fn congruence_in<G>(&self, map: &[[f64; 3]; 3]) -> SymmetricFrameMatrix3<G> {
+        let data = congruence_data(map, &self.data);
+        SymmetricFrameMatrix3::from_upper([
+            [
+                data[0][0],
+                data[0][1].midpoint(data[1][0]),
+                data[0][2].midpoint(data[2][0]),
+            ],
+            [0.0, data[1][1], data[1][2].midpoint(data[2][1])],
+            [0.0, 0.0, data[2][2]],
+        ])
     }
 
     /// Add the symmetric outer product `a ⊗ aᵀ` (i.e. `aᵢ · aⱼ`) into `self`
