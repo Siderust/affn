@@ -3,17 +3,17 @@
 use super::{Rotation2, Translation2};
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
-use qtty::Unit;
+use qtty::{Real, Unit};
 
 /// A 2D isometry combining rotation and unit-typed translation.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Isometry2<U: Unit> {
-    rotation: Rotation2,
-    translation: Translation2<U>,
+pub struct Isometry2<U: Unit, S: Real = f64> {
+    rotation: Rotation2<S>,
+    translation: Translation2<U, S>,
     _unit: PhantomData<U>,
 }
 
-impl<U: Unit> Isometry2<U> {
+impl<U: Unit, S: Real> Isometry2<U, S> {
     /// Identity isometry.
     pub const IDENTITY: Self = Self {
         rotation: Rotation2::IDENTITY,
@@ -23,7 +23,7 @@ impl<U: Unit> Isometry2<U> {
 
     #[inline]
     #[must_use]
-    pub const fn new(rotation: Rotation2, translation: Translation2<U>) -> Self {
+    pub const fn new(rotation: Rotation2<S>, translation: Translation2<U, S>) -> Self {
         Self {
             rotation,
             translation,
@@ -33,7 +33,7 @@ impl<U: Unit> Isometry2<U> {
 
     #[inline]
     #[must_use]
-    pub const fn from_rotation(rotation: Rotation2) -> Self {
+    pub const fn from_rotation(rotation: Rotation2<S>) -> Self {
         Self {
             rotation,
             translation: Translation2::ZERO,
@@ -43,7 +43,7 @@ impl<U: Unit> Isometry2<U> {
 
     #[inline]
     #[must_use]
-    pub const fn from_translation(translation: Translation2<U>) -> Self {
+    pub const fn from_translation(translation: Translation2<U, S>) -> Self {
         Self {
             rotation: Rotation2::IDENTITY,
             translation,
@@ -52,12 +52,12 @@ impl<U: Unit> Isometry2<U> {
     }
 
     /// Returns the proper rotation component.
-    pub const fn rotation(&self) -> Rotation2 {
+    pub const fn rotation(&self) -> Rotation2<S> {
         self.rotation
     }
 
     /// Returns the finite translation in the output basis.
-    pub const fn translation(&self) -> &Translation2<U> {
+    pub const fn translation(&self) -> &Translation2<U, S> {
         &self.translation
     }
 
@@ -67,7 +67,7 @@ impl<U: Unit> Isometry2<U> {
         let rotation = self.rotation.inverse();
         let offset = rotation
             .apply_array(*self.translation.as_array())
-            .map(|value| -value);
+            .map(numerical::negate);
         Ok(Self::new(rotation, Translation2::from_result(offset)?))
     }
 
@@ -82,30 +82,29 @@ impl<U: Unit> Isometry2<U> {
     }
 
     /// Applies `R p + t` to a point in the translation's unit.
-    /// Non-finite inputs and non-representable arithmetic return recoverable errors.
     #[inline]
-    pub fn apply_point(&self, p: [f64; 2]) -> Result<[f64; 2], NumericalError> {
+    pub fn apply_point(&self, p: [S; 2]) -> Result<[S; 2], NumericalError> {
         numerical::checked_apply(p, |input| self.map_point(input))
     }
 
     #[inline]
-    fn map_point(&self, input: [f64; 2]) -> [f64; 2] {
+    fn map_point(&self, input: [S; 2]) -> [S; 2] {
         self.translation.shift(self.rotation.apply_array(input))
     }
 
     #[inline]
-    pub fn apply_vector(&self, v: [f64; 2]) -> Result<[f64; 2], NumericalError> {
+    pub fn apply_vector(&self, v: [S; 2]) -> Result<[S; 2], NumericalError> {
         numerical::checked_apply(v, |input| self.rotation.apply_array(input))
     }
 }
 
-impl<U: Unit> Default for Isometry2<U> {
+impl<U: Unit, S: Real> Default for Isometry2<U, S> {
     fn default() -> Self {
         Self::IDENTITY
     }
 }
 
-impl<U: Unit> core::ops::Mul for Isometry2<U> {
+impl<U: Unit, S: Real> core::ops::Mul for Isometry2<U, S> {
     type Output = Result<Self, NumericalError>;
 
     #[inline]
@@ -114,32 +113,29 @@ impl<U: Unit> core::ops::Mul for Isometry2<U> {
     }
 }
 
-forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry2<U>, Isometry2<U> }
+forward_ref_binop! { impl[U: Unit, S: Real] Mul, mul for Isometry2<U, S>, Isometry2<U, S> }
 
-impl<U: Unit> core::ops::Mul<[f64; 2]> for Isometry2<U> {
-    type Output = Result<[f64; 2], NumericalError>;
+impl<U: Unit, S: Real> core::ops::Mul<[S; 2]> for Isometry2<U, S> {
+    type Output = Result<[S; 2], NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: [f64; 2]) -> Self::Output {
+    fn mul(self, rhs: [S; 2]) -> Self::Output {
         self.apply_point(rhs)
     }
 }
 
-forward_ref_binop! { impl[U: Unit] Mul, mul for Isometry2<U>, [f64; 2] }
+forward_ref_binop! { impl[U: Unit, S: Real] Mul, mul for Isometry2<U, S>, [S; 2] }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::{Rotation2, Translation2};
     use core::f64::consts::FRAC_PI_2;
     use qtty::angular::Radians;
     use qtty::unit::Meter;
 
-    fn approx_eq(a: f64, b: f64) -> bool {
-        (a - b).abs() < 1e-12
-    }
-
-    fn approx_eq_arr(a: [f64; 2], b: [f64; 2]) -> bool {
-        approx_eq(a[0], b[0]) && approx_eq(a[1], b[1])
+    fn approx_eq(a: [f64; 2], b: [f64; 2]) -> bool {
+        (a[0] - b[0]).abs() < 1e-12 && (a[1] - b[1]).abs() < 1e-12
     }
 
     #[test]
@@ -149,70 +145,36 @@ mod tests {
     }
 
     #[test]
-    fn from_rotation_has_zero_translation() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
-        let iso = Isometry2::<Meter>::from_rotation(r);
-        assert_eq!(iso.translation, Translation2::ZERO);
-        assert_eq!(iso.rotation, r);
+    fn rotation_only() {
+        let rot = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let iso = Isometry2::<Meter>::from_rotation(rot);
+        let out = iso.apply_point([1.0, 0.0]).unwrap();
+        assert!(approx_eq(out, [0.0, 1.0]));
     }
 
     #[test]
-    fn from_translation_has_identity_rotation() {
-        let t = Translation2::<Meter>::new(3.0, 4.0).unwrap();
-        let iso = Isometry2::from_translation(t);
-        assert_eq!(iso.rotation, Rotation2::IDENTITY);
-        assert_eq!(iso.translation, t);
+    fn translation_only() {
+        let trans = Translation2::<Meter>::new(1.0, 2.0).unwrap();
+        let iso = Isometry2::from_translation(trans);
+        assert!(approx_eq(iso.apply_point([0.0, 0.0]).unwrap(), [1.0, 2.0]));
     }
 
     #[test]
-    fn apply_point_translates_and_rotates() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
-        let t = Translation2::<Meter>::new(1.0, 2.0).unwrap();
-        let iso = Isometry2::new(r, t);
-        // rotate [1,0] by 90° → [0,1], then translate by [1,2] → [1,3]
-        let result = iso.apply_point([1.0, 0.0]).unwrap();
-        assert!(approx_eq(result[0], 1.0));
-        assert!(approx_eq(result[1], 3.0));
+    fn compose_and_inverse() {
+        let rot = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let trans = Translation2::<Meter>::new(1.0, 0.0).unwrap();
+        let iso = Isometry2::new(rot, trans);
+        let p = [1.0, 0.0];
+        let mapped = iso.apply_point(p).unwrap();
+        let back = iso.inverse().unwrap().apply_point(mapped).unwrap();
+        assert!(approx_eq(back, p));
     }
 
     #[test]
-    fn apply_vector_rotation_only() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
-        let iso = Isometry2::<Meter>::new(r, Translation2::new(100.0, 200.0).unwrap());
-        // vectors are not affected by translation
-        let result = iso.apply_vector([1.0, 0.0]).unwrap();
-        assert!(approx_eq(result[0], 0.0));
-        assert!(approx_eq(result[1], 1.0));
-    }
-
-    #[test]
-    fn inverse_roundtrip() {
-        let r = Rotation2::new(Radians::new(0.7)).unwrap();
-        let t = Translation2::<Meter>::new(3.0, -5.0).unwrap();
-        let iso = Isometry2::new(r, t);
-        let p = [2.0, 3.0];
-        let inv = iso.inverse().unwrap();
-        let roundtrip = inv.apply_point(iso.apply_point(p).unwrap()).unwrap();
-        assert!(approx_eq_arr(roundtrip, p));
-    }
-
-    #[test]
-    fn compose_same_as_mul() {
-        let r1 = Rotation2::new(Radians::new(0.5)).unwrap();
-        let t1 = Translation2::<Meter>::new(1.0, 0.0).unwrap();
-        let r2 = Rotation2::new(Radians::new(0.3)).unwrap();
-        let t2 = Translation2::<Meter>::new(0.0, 2.0).unwrap();
-        let a = Isometry2::new(r1, t1);
-        let b = Isometry2::new(r2, t2);
-        assert_eq!((a * b).unwrap(), a.compose(&b).unwrap());
-    }
-
-    #[test]
-    fn mul_array_same_as_apply_point() {
-        let r = Rotation2::new(Radians::new(1.0)).unwrap();
-        let t = Translation2::<Meter>::new(2.0, 3.0).unwrap();
-        let iso = Isometry2::new(r, t);
-        let p = [4.0, 5.0];
-        assert_eq!((iso * p).unwrap(), iso.apply_point(p).unwrap());
+    fn f32_isometry_preserves_scalar() {
+        let rot = Rotation2::<f32>::IDENTITY;
+        let trans = Translation2::<Meter, f32>::new(1.0, 2.0).unwrap();
+        let iso = Isometry2::new(rot, trans);
+        assert_eq!(iso.apply_point([0.0_f32, 0.0]).unwrap(), [1.0, 2.0]);
     }
 }

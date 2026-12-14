@@ -691,3 +691,34 @@ fn cartesian_vector_and_direction_decode_from_a_reader() {
     )
     .is_err());
 }
+
+#[test]
+fn cartesian_vector_i64_round_trip_preserves_exact_bits() {
+    let exact = (1_i64 << 53) + 3;
+    let v = Vector::<TestFrame, Meter, i64>::new(exact, -7, 11);
+    let json = serde_json::to_string(&v).unwrap();
+    let back: Vector<TestFrame, Meter, i64> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.x().value(), exact);
+    assert_eq!(back.y().value(), -7);
+    assert_eq!(back.z().value(), 11);
+}
+
+#[test]
+fn cartesian_direction_f32_round_trip_and_rejects_non_unit() {
+    let dir = CartesianDirection::<TestFrame, f32>::new(0.0, 1.0, 0.0).unwrap();
+    let json = serde_json::to_string(&dir).unwrap();
+    let back: CartesianDirection<TestFrame, f32> = serde_json::from_str(&json).unwrap();
+    assert!((back.y() - 1.0).abs() < 1e-6);
+
+    let bad = r#"{"xyz":[2.0,0.0,0.0]}"#;
+    assert!(serde_json::from_str::<CartesianDirection<TestFrame, f32>>(bad).is_err());
+}
+
+#[test]
+fn f64_vector_wire_format_compatibility() {
+    let v = Vector::<TestFrame, Meter>::new(1.5, -2.25, 3.0);
+    let json = serde_json::to_string(&v).unwrap();
+    assert!(json.contains("\"xyz\""));
+    let back: Vector<TestFrame, Meter> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.x().value(), 1.5);
+}

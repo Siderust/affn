@@ -3,15 +3,13 @@
 use crate::cartesian::xyz::XYZ;
 use crate::cartesian::Vector;
 use crate::frames::ReferenceFrame;
-use qtty::angular::Radians;
-use qtty::Unit;
-
-#[cfg(not(feature = "std"))]
-use qtty::Transcendental;
+use crate::numerical::{self, NumericalError};
+use qtty::angular::Rad;
+use qtty::{Quantity, Real, Transcendental, Unit};
 
 /// A 3x3 rotation matrix for orientation transforms.
 ///
-/// Internally stores row-major data as `[[f64; 3]; 3]`.
+/// Internally stores row-major data as `[[S; 3]; 3]`.
 /// This is a pure mathematical operator with no frame semantics—
 /// frame tagging is handled by the caller.
 ///
@@ -42,16 +40,20 @@ use qtty::Transcendental;
 /// assert!((rotated[2]).abs() < 1e-10);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rotation3 {
+pub struct Rotation3<S: Real = f64> {
     /// Row-major 3x3 rotation matrix.
     /// `m[row][col]`
-    m: [[f64; 3]; 3],
+    m: [[S; 3]; 3],
 }
 
-impl Rotation3 {
+impl<S: Real> Rotation3<S> {
     /// The identity rotation (no change in orientation).
     pub const IDENTITY: Self = Self {
-        m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        m: [
+            [S::ONE, S::ZERO, S::ZERO],
+            [S::ZERO, S::ONE, S::ZERO],
+            [S::ZERO, S::ZERO, S::ONE],
+        ],
     };
 
     /// Creates a rotation matrix from raw row-major data, validating orthogonality.
@@ -65,41 +67,41 @@ impl Rotation3 {
     /// # Arguments
     /// - `m`: A 3x3 array in row-major order where `m[row][col]`.
     #[inline]
-    pub fn try_from_matrix(m: [[f64; 3]; 3]) -> Result<Self, crate::NumericalError> {
-        const TOL: f64 = 1e-7;
+    pub fn try_from_matrix(m: [[S; 3]; 3]) -> Result<Self, NumericalError> {
+        let tol = numerical::tolerance::<S>(1e-7, 32.0);
 
         if !m.iter().flatten().all(|value| value.is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
 
         let columns = Self::columns(m);
         let [x, y, z] = columns;
-        let determinant = x.cross(&y).dot(&z);
-        if !Self::orthogonal(columns, TOL) || (determinant - 1.0).abs() > TOL {
-            return Err(crate::NumericalError::InvalidRotation);
+        let determinant = x.raw_cross(&y).raw_dot(&z);
+        if !Self::orthogonal(columns, tol) || (determinant - S::ONE).abs() > tol {
+            return Err(NumericalError::InvalidRotation);
         }
 
         Ok(Self::restore_if_needed(m, columns))
     }
 
     #[inline]
-    fn columns(m: [[f64; 3]; 3]) -> [XYZ<f64>; 3] {
+    fn columns(m: [[S; 3]; 3]) -> [XYZ<S>; 3] {
         core::array::from_fn(|i| XYZ::new(m[0][i], m[1][i], m[2][i]))
     }
 
     #[inline]
-    fn orthogonal([x, y, z]: [XYZ<f64>; 3], tolerance: f64) -> bool {
-        (x.dot(&x) - 1.0).abs() <= tolerance
-            && (y.dot(&y) - 1.0).abs() <= tolerance
-            && (z.dot(&z) - 1.0).abs() <= tolerance
-            && x.dot(&y).abs() <= tolerance
-            && x.dot(&z).abs() <= tolerance
-            && y.dot(&z).abs() <= tolerance
+    fn orthogonal([x, y, z]: [XYZ<S>; 3], tolerance: S) -> bool {
+        (x.raw_dot(&x) - S::ONE).abs() <= tolerance
+            && (y.raw_dot(&y) - S::ONE).abs() <= tolerance
+            && (z.raw_dot(&z) - S::ONE).abs() <= tolerance
+            && x.raw_dot(&y).abs() <= tolerance
+            && x.raw_dot(&z).abs() <= tolerance
+            && y.raw_dot(&z).abs() <= tolerance
     }
 
     #[inline]
-    fn restore_if_needed(m: [[f64; 3]; 3], columns: [XYZ<f64>; 3]) -> Self {
-        if Self::orthogonal(columns, 16.0 * f64::EPSILON) {
+    fn restore_if_needed(m: [[S; 3]; 3], columns: [XYZ<S>; 3]) -> Self {
+        if Self::orthogonal(columns, numerical::epsilon::<S>() * S::from_f64(16.0)) {
             return Self { m };
         }
 
@@ -107,9 +109,9 @@ impl Rotation3 {
         // Orthogonalize the first two, then construct the right-handed third.
         // The intermediate norms are near one, so direct normalization is safe.
         let [x, y, _] = columns;
-        let x = x.normalize_unchecked();
-        let y = y.sub(&x.scale(x.dot(&y))).normalize_unchecked();
-        let z = x.cross(&y);
+        let x = x.raw_normalize_unchecked();
+        let y = y.sub(&x.raw_scale(x.raw_dot(&y))).raw_normalize_unchecked();
+        let z = x.raw_cross(&y);
         Self {
             m: [
                 [x.x(), y.x(), z.x()],
@@ -117,171 +119,6 @@ impl Rotation3 {
                 [x.z(), y.z(), z.z()],
             ],
         }
-    }
-
-    /// Creates a rotation from an axis-angle representation.
-    ///
-    /// Uses Rodrigues' rotation formula.
-    ///
-    /// # Arguments
-    /// - `axis`: The rotation axis (will be normalized if not unit length).
-    /// - `angle`: The rotation angle (right-hand rule).
-    ///
-    /// # Returns
-    /// A rotation matrix representing the given axis-angle rotation.
-    #[inline]
-    pub fn from_axis_angle(axis: [f64; 3], angle: Radians) -> Result<Self, crate::NumericalError> {
-        if !angle.value().is_finite() {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        let [x, y, z] = crate::numerical::normalize(axis)?;
-
-        let (s, c) = angle.sin_cos();
-        let t = 1.0 - c;
-
-        Ok(Self {
-            m: [
-                [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
-                [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
-                [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
-            ],
-        })
-    }
-
-    /// Creates a rotation around the X axis.
-    ///
-    /// # Arguments
-    /// - `angle`: Rotation angle (right-hand rule around +X).
-    #[inline]
-    fn from_x_rotation(angle: f64) -> Self {
-        let (s, c) = (angle.sin(), angle.cos());
-        Self {
-            m: [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]],
-        }
-    }
-
-    /// Creates a rotation around the Y axis.
-    ///
-    /// # Arguments
-    /// - `angle`: Rotation angle (right-hand rule around +Y).
-    #[inline]
-    fn from_y_rotation(angle: f64) -> Self {
-        let (s, c) = (angle.sin(), angle.cos());
-        Self {
-            m: [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]],
-        }
-    }
-
-    /// Creates a rotation around the Z axis.
-    ///
-    /// # Arguments
-    /// - `angle`: Rotation angle (right-hand rule around +Z).
-    #[inline]
-    fn from_z_rotation(angle: f64) -> Self {
-        let (s, c) = (angle.sin(), angle.cos());
-        Self {
-            m: [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]],
-        }
-    }
-
-    /// Creates a rotation from Euler angles (XYZ convention).
-    ///
-    /// Applies rotations in order: X, then Y, then Z.
-    /// Internally uses a fused constructor to avoid intermediate matrices.
-    ///
-    /// # Arguments
-    /// - `x`: Rotation around X axis.
-    /// - `y`: Rotation around Y axis.
-    /// - `z`: Rotation around Z axis.
-    #[inline]
-    pub fn from_euler_xyz(
-        x: Radians,
-        y: Radians,
-        z: Radians,
-    ) -> Result<Self, crate::NumericalError> {
-        if ![x, y, z].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        let (sx, cx) = x.sin_cos();
-        let (sy, cy) = y.sin_cos();
-        let (sz, cz) = z.sin_cos();
-
-        // M = Rz(z) * Ry(y) * Rx(x) — fused
-        let cz_sy = cz * sy;
-        let sz_sy = sz * sy;
-        Ok(Self {
-            m: [
-                [cz * cy, cz_sy * sx - sz * cx, cz_sy * cx + sz * sx],
-                [sz * cy, sz_sy * sx + cz * cx, sz_sy * cx - cz * sx],
-                [-sy, cy * sx, cy * cx],
-            ],
-        })
-    }
-
-    /// Creates a rotation from Euler angles (ZXZ convention).
-    ///
-    /// This is the classical astronomical convention used in precession.
-    /// Applies rotations in order: first Z, then X, then Z.
-    /// Internally uses a fused constructor to avoid intermediate matrices.
-    ///
-    /// # Arguments
-    /// - `z1`: First rotation around Z axis.
-    /// - `x`: Rotation around X axis.
-    /// - `z2`: Second rotation around Z axis.
-    #[inline]
-    pub fn from_euler_zxz(
-        z1: Radians,
-        x: Radians,
-        z2: Radians,
-    ) -> Result<Self, crate::NumericalError> {
-        if ![z1, x, z2].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        // Rz(z2) * Rx(x) * Rz(z1) has the same structure as Rz * Rx * Rz
-        // which is the transpose pattern of fused_rx_rz_rx with swapped roles.
-        // Compute directly:
-        let (s1, c1) = z1.sin_cos();
-        let (sx, cx) = x.sin_cos();
-        let (s2, c2) = z2.sin_cos();
-
-        let c2_cx = c2 * cx;
-        let s2_cx = s2 * cx;
-        Ok(Self {
-            m: [
-                [c2 * c1 - s2_cx * s1, -(c2 * s1 + s2_cx * c1), s2 * sx],
-                [s2 * c1 + c2_cx * s1, -(s2 * s1) + c2_cx * c1, -c2 * sx],
-                [sx * s1, sx * c1, cx],
-            ],
-        })
-    }
-
-    // ─── Typed-angle constructors (Radians from qtty) ───
-
-    /// Creates a rotation around the X axis from a typed `Radians` angle.
-    #[inline]
-    pub fn rx(angle: Radians) -> Result<Self, crate::NumericalError> {
-        if ![angle].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        Ok(Self::from_x_rotation(angle.value()))
-    }
-
-    /// Creates a rotation around the Y axis from a typed `Radians` angle.
-    #[inline]
-    pub fn ry(angle: Radians) -> Result<Self, crate::NumericalError> {
-        if ![angle].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        Ok(Self::from_y_rotation(angle.value()))
-    }
-
-    /// Creates a rotation around the Z axis from a typed `Radians` angle.
-    #[inline]
-    pub fn rz(angle: Radians) -> Result<Self, crate::NumericalError> {
-        if ![angle].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        Ok(Self::from_z_rotation(angle.value()))
     }
 
     /// Returns the transpose (inverse) of this rotation.
@@ -317,12 +154,12 @@ impl Rotation3 {
         *self * *other
     }
 
-    /// Applies this rotation to a raw `[f64; 3]` array.
+    /// Applies this rotation to a raw `[S; 3]` array.
     ///
     /// Computes `R * v` where `v` is treated as a column vector.
     #[inline]
     #[must_use]
-    pub fn apply_array(&self, v: [f64; 3]) -> [f64; 3] {
+    pub fn apply_array(&self, v: [S; 3]) -> [S; 3] {
         [
             self.m[0][0] * v[0] + self.m[0][1] * v[1] + self.m[0][2] * v[2],
             self.m[1][0] * v[0] + self.m[1][1] * v[1] + self.m[1][2] * v[2],
@@ -330,10 +167,10 @@ impl Rotation3 {
         ]
     }
 
-    /// Applies this rotation to an `XYZ<f64>`.
+    /// Applies this rotation to an `XYZ<S>`.
     #[inline]
     #[must_use]
-    pub fn apply_xyz(&self, xyz: XYZ<f64>) -> XYZ<f64> {
+    pub fn apply_xyz(&self, xyz: XYZ<S>) -> XYZ<S> {
         let [x, y, z] = self.apply_array([xyz.x(), xyz.y(), xyz.z()]);
         XYZ::new(x, y, z)
     }
@@ -358,14 +195,172 @@ impl Rotation3 {
     /// ```
     #[inline]
     #[must_use]
-    pub fn apply_vec<F: ReferenceFrame, U: Unit>(&self, v: Vector<F, U>) -> Vector<F, U> {
-        *self * v
+    pub fn apply_vec<F: ReferenceFrame, U: Unit>(&self, v: Vector<F, U, S>) -> Vector<F, U, S> {
+        Vector::from_array(
+            self.apply_array(v.as_array().map(qtty::Quantity::value))
+                .map(qtty::Quantity::new),
+        )
     }
 
     /// Returns the underlying matrix as a row-major array.
     #[inline]
-    pub const fn as_matrix(&self) -> &[[f64; 3]; 3] {
+    pub const fn as_matrix(&self) -> &[[S; 3]; 3] {
         &self.m
+    }
+
+    /// Creates a rotation from an axis-angle representation (Rodrigues).
+    #[inline]
+    pub fn from_axis_angle(axis: [S; 3], angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
+        if !angle.value().is_finite() {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        let [x, y, z] = crate::numerical::normalize(axis)?;
+        let (s, c) = angle.sin_cos();
+        let t = S::ONE - c;
+        Ok(Self {
+            m: [
+                [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+                [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+                [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+            ],
+        })
+    }
+
+    #[inline]
+    fn from_x_rotation_sc(s: S, c: S) -> Self {
+        Self {
+            m: [
+                [S::ONE, S::ZERO, S::ZERO],
+                [S::ZERO, c, numerical::negate(s)],
+                [S::ZERO, s, c],
+            ],
+        }
+    }
+
+    #[inline]
+    fn from_y_rotation_sc(s: S, c: S) -> Self {
+        Self {
+            m: [
+                [c, S::ZERO, s],
+                [S::ZERO, S::ONE, S::ZERO],
+                [numerical::negate(s), S::ZERO, c],
+            ],
+        }
+    }
+
+    #[inline]
+    fn from_z_rotation_sc(s: S, c: S) -> Self {
+        Self {
+            m: [
+                [c, numerical::negate(s), S::ZERO],
+                [s, c, S::ZERO],
+                [S::ZERO, S::ZERO, S::ONE],
+            ],
+        }
+    }
+
+    /// Creates a rotation from Euler angles (XYZ convention).
+    #[inline]
+    pub fn from_euler_xyz(
+        x: Quantity<Rad, S>,
+        y: Quantity<Rad, S>,
+        z: Quantity<Rad, S>,
+    ) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
+        if ![x, y, z].iter().all(|angle| angle.value().is_finite()) {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        let (sx, cx) = x.sin_cos();
+        let (sy, cy) = y.sin_cos();
+        let (sz, cz) = z.sin_cos();
+        let cz_sy = cz * sy;
+        let sz_sy = sz * sy;
+        Ok(Self {
+            m: [
+                [cz * cy, cz_sy * sx - sz * cx, cz_sy * cx + sz * sx],
+                [sz * cy, sz_sy * sx + cz * cx, sz_sy * cx - cz * sx],
+                [numerical::negate(sy), cy * sx, cy * cx],
+            ],
+        })
+    }
+
+    /// Creates a rotation from Euler angles (ZXZ convention).
+    #[inline]
+    pub fn from_euler_zxz(
+        z1: Quantity<Rad, S>,
+        x: Quantity<Rad, S>,
+        z2: Quantity<Rad, S>,
+    ) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
+        if ![z1, x, z2].iter().all(|angle| angle.value().is_finite()) {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        let (s1, c1) = z1.sin_cos();
+        let (sx, cx) = x.sin_cos();
+        let (s2, c2) = z2.sin_cos();
+        let c2_cx = c2 * cx;
+        let s2_cx = s2 * cx;
+        Ok(Self {
+            m: [
+                [
+                    c2 * c1 - s2_cx * s1,
+                    numerical::negate(c2 * s1 + s2_cx * c1),
+                    s2 * sx,
+                ],
+                [
+                    s2 * c1 + c2_cx * s1,
+                    numerical::negate(s2 * s1) + c2_cx * c1,
+                    numerical::negate(c2 * sx),
+                ],
+                [sx * s1, sx * c1, cx],
+            ],
+        })
+    }
+
+    /// Creates a rotation around the X axis from a typed angle.
+    #[inline]
+    pub fn rx(angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
+        if !angle.value().is_finite() {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        let (s, c) = angle.sin_cos();
+        Ok(Self::from_x_rotation_sc(s, c))
+    }
+
+    /// Creates a rotation around the Y axis from a typed angle.
+    #[inline]
+    pub fn ry(angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
+        if !angle.value().is_finite() {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        let (s, c) = angle.sin_cos();
+        Ok(Self::from_y_rotation_sc(s, c))
+    }
+
+    /// Creates a rotation around the Z axis from a typed angle.
+    #[inline]
+    pub fn rz(angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
+        if !angle.value().is_finite() {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        let (s, c) = angle.sin_cos();
+        Ok(Self::from_z_rotation_sc(s, c))
     }
 
     // ─── Fused multi-rotation constructors ───
@@ -385,16 +380,19 @@ impl Rotation3 {
     /// - `a`: Angle for the X rotation (applied second / left factor).
     /// - `b`: Angle for the Z rotation (applied first / right factor).
     #[inline]
-    pub fn fused_rx_rz(a: Radians, b: Radians) -> Result<Self, crate::NumericalError> {
+    pub fn fused_rx_rz(a: Quantity<Rad, S>, b: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
         if ![a, b].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
         Ok(Self {
             m: [
-                [cb, -sb, 0.0],
-                [ca * sb, ca * cb, -sa],
+                [cb, numerical::negate(sb), S::ZERO],
+                [ca * sb, ca * cb, numerical::negate(sa)],
                 [sa * sb, sa * cb, ca],
             ],
         })
@@ -409,17 +407,20 @@ impl Rotation3 {
     /// - `a`: Angle for the Z rotation (applied second / left factor).
     /// - `b`: Angle for the X rotation (applied first / right factor).
     #[inline]
-    pub fn fused_rz_rx(a: Radians, b: Radians) -> Result<Self, crate::NumericalError> {
+    pub fn fused_rz_rx(a: Quantity<Rad, S>, b: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
         if ![a, b].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
         Ok(Self {
             m: [
-                [ca, -sa * cb, sa * sb],
-                [sa, ca * cb, -ca * sb],
-                [0.0, sb, cb],
+                [ca, numerical::negate(sa) * cb, sa * sb],
+                [sa, ca * cb, numerical::negate(ca) * sb],
+                [S::ZERO, sb, cb],
             ],
         })
     }
@@ -437,12 +438,15 @@ impl Rotation3 {
     /// - `c`: Angle for the inner X rotation (right).
     #[inline]
     pub fn fused_rx_rz_rx(
-        a: Radians,
-        b: Radians,
-        c: Radians,
-    ) -> Result<Self, crate::NumericalError> {
+        a: Quantity<Rad, S>,
+        b: Quantity<Rad, S>,
+        c: Quantity<Rad, S>,
+    ) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
         if ![a, b, c].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
@@ -456,9 +460,17 @@ impl Rotation3 {
         let sa_cb = sa * cb;
         Ok(Self {
             m: [
-                [cb, -sb * cc, sb * sc],
-                [ca * sb, ca_cb * cc - sa * sc, -(ca_cb * sc + sa * cc)],
-                [sa * sb, sa_cb * cc + ca * sc, -(sa_cb * sc) + ca * cc],
+                [cb, numerical::negate(sb) * cc, sb * sc],
+                [
+                    ca * sb,
+                    ca_cb * cc - sa * sc,
+                    numerical::negate(ca_cb * sc + sa * cc),
+                ],
+                [
+                    sa * sb,
+                    sa_cb * cc + ca * sc,
+                    numerical::negate(sa_cb * sc) + ca * cc,
+                ],
             ],
         })
     }
@@ -473,12 +485,15 @@ impl Rotation3 {
     /// - `c`: Angle for the inner Z rotation (right).
     #[inline]
     pub fn fused_rz_ry_rz(
-        a: Radians,
-        b: Radians,
-        c: Radians,
-    ) -> Result<Self, crate::NumericalError> {
+        a: Quantity<Rad, S>,
+        b: Quantity<Rad, S>,
+        c: Quantity<Rad, S>,
+    ) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
         if ![a, b, c].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
@@ -489,9 +504,17 @@ impl Rotation3 {
         let sa_cb = sa * cb;
         Ok(Self {
             m: [
-                [ca_cb * cc - sa * sc, -(ca_cb * sc + sa * cc), ca * sb],
-                [sa_cb * cc + ca * sc, -(sa_cb * sc) + ca * cc, sa * sb],
-                [-sb * cc, sb * sc, cb],
+                [
+                    ca_cb * cc - sa * sc,
+                    numerical::negate(ca_cb * sc + sa * cc),
+                    ca * sb,
+                ],
+                [
+                    sa_cb * cc + ca * sc,
+                    numerical::negate(sa_cb * sc) + ca * cc,
+                    sa * sb,
+                ],
+                [numerical::negate(sb) * cc, sb * sc, cb],
             ],
         })
     }
@@ -516,13 +539,16 @@ impl Rotation3 {
     /// - `d`: Angle for the innermost Z rotation (e.g., −γ̄).
     #[inline]
     pub fn fused_rx_rz_rx_rz(
-        a: Radians,
-        b: Radians,
-        c: Radians,
-        d: Radians,
-    ) -> Result<Self, crate::NumericalError> {
+        a: Quantity<Rad, S>,
+        b: Quantity<Rad, S>,
+        c: Quantity<Rad, S>,
+        d: Quantity<Rad, S>,
+    ) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
         if ![a, b, c, d].iter().all(|angle| angle.value().is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
@@ -553,7 +579,7 @@ impl Rotation3 {
         let sb_sc = sb * sc;
 
         let p00 = cb;
-        let p01 = -sb_cc;
+        let p01 = numerical::negate(sb_cc);
         let p10 = ca * sb;
         let p11 = ca_cb * cc - sa * sc;
         let p20 = sa * sb;
@@ -561,30 +587,34 @@ impl Rotation3 {
 
         Ok(Self {
             m: [
-                [p00 * cd + p01 * sd, -p00 * sd + p01 * cd, sb_sc],
+                [
+                    p00 * cd + p01 * sd,
+                    numerical::negate(p00) * sd + p01 * cd,
+                    sb_sc,
+                ],
                 [
                     p10 * cd + p11 * sd,
-                    -p10 * sd + p11 * cd,
-                    -(ca_cb * sc + sa * cc),
+                    numerical::negate(p10) * sd + p11 * cd,
+                    numerical::negate(ca_cb * sc + sa * cc),
                 ],
                 [
                     p20 * cd + p21 * sd,
-                    -p20 * sd + p21 * cd,
-                    -(sa_cb * sc) + ca * cc,
+                    numerical::negate(p20) * sd + p21 * cd,
+                    numerical::negate(sa_cb * sc) + ca * cc,
                 ],
             ],
         })
     }
 }
 
-impl Default for Rotation3 {
+impl<S: Real> Default for Rotation3<S> {
     fn default() -> Self {
         Self::IDENTITY
     }
 }
 
 // Matrix multiplication for composing rotations
-impl core::ops::Mul for Rotation3 {
+impl<S: Real> core::ops::Mul for Rotation3<S> {
     type Output = Self;
 
     #[inline]
@@ -598,19 +628,19 @@ impl core::ops::Mul for Rotation3 {
     }
 }
 
-forward_ref_binop! { impl Mul, mul for Rotation3, Rotation3 }
+forward_ref_binop! { impl[S: Real] Mul, mul for Rotation3<S>, Rotation3<S> }
 
-/// Applies a rotation to a raw `[f64; 3]` column vector: `R * v`.
-impl core::ops::Mul<[f64; 3]> for Rotation3 {
-    type Output = [f64; 3];
+/// Applies a rotation to a raw `[S; 3]` column vector: `R * v`.
+impl<S: Real> core::ops::Mul<[S; 3]> for Rotation3<S> {
+    type Output = [S; 3];
 
     #[inline]
-    fn mul(self, rhs: [f64; 3]) -> [f64; 3] {
+    fn mul(self, rhs: [S; 3]) -> [S; 3] {
         self.apply_array(rhs)
     }
 }
 
-forward_ref_binop! { impl Mul, mul for Rotation3, [f64; 3] }
+forward_ref_binop! { impl[S: Real] Mul, mul for Rotation3<S>, [S; 3] }
 
 // Mul<[Quantity<U>; 3]> and Mul<XYZ<Quantity<U>>> are generated
 // by impl_quantity_mul! in the parent module.
@@ -725,7 +755,7 @@ mod tests {
             * Rotation3::rz(Radians::new(0.1)).unwrap();
         assert_array_eq(r_zxz.apply_array(v), manual_zxz.apply_array(v), "Euler ZXZ");
 
-        let identity = Rotation3::default();
+        let identity = Rotation3::<f64>::default();
         assert_eq!(identity, Rotation3::IDENTITY);
         let matrix = *identity.as_matrix();
         let from_matrix = Rotation3::try_from_matrix(matrix).unwrap();

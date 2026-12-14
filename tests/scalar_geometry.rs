@@ -136,3 +136,96 @@ mod rational {
         assert_eq!(back, d);
     }
 }
+
+#[test]
+fn try_dot_reports_nonfinite_accumulation_for_f32() {
+    let a = Vector::<Lab, Meter, f32>::new(f32::MAX, f32::MAX, 0.0);
+    let b = Vector::<Lab, Meter, f32>::new(f32::MAX, f32::MAX, 0.0);
+    // Each product overflows to infinity; fallible path must not succeed.
+    assert_eq!(a.try_dot(&b).err(), Some(affn::NumericalError::OutOfRange));
+}
+
+#[test]
+fn try_dot_rejects_nonfinite_inputs() {
+    let a = Vector::<Lab, Meter, f64>::new(f64::NAN, 0.0, 0.0);
+    let b = Vector::<Lab, Meter, f64>::new(1.0, 0.0, 0.0);
+    assert_eq!(
+        a.try_dot(&b).err(),
+        Some(affn::NumericalError::NonFiniteInput)
+    );
+}
+
+#[test]
+fn magnitude_avoids_intermediate_overflow_f32() {
+    let v = Vector::<Lab, Meter, f32>::new(1e30, 0.0, 0.0);
+    let mag = v.magnitude().value();
+    assert!(
+        mag.is_finite(),
+        "hypot fold must keep 1e30 finite, got {mag}"
+    );
+    assert!((mag - 1e30).abs() / 1e30 < 1e-5);
+}
+
+#[test]
+fn magnitude_avoids_intermediate_underflow_f32() {
+    let v = Vector::<Lab, Meter, f32>::new(1e-30, 0.0, 0.0);
+    let mag = v.magnitude().value();
+    assert!(mag.is_finite());
+    assert!(mag > 0.0);
+    assert!((mag - 1e-30).abs() / 1e-30 < 1e-5);
+}
+
+#[test]
+fn magnitude_zero_is_zero_and_normalize_fails() {
+    let v = Displacement::<Lab, Meter, f64>::new(0.0, 0.0, 0.0);
+    assert_eq!(v.magnitude().value(), 0.0);
+    assert_eq!(v.normalize().err(), Some(affn::NumericalError::ZeroVector));
+}
+
+#[test]
+fn magnitude_mixed_scale_and_nonfinite() {
+    let mixed = Vector::<Lab, Meter, f32>::new(1e20, 1.0, 1e-20);
+    let mag = mixed.magnitude().value();
+    assert!(mag.is_finite());
+    assert!((mag - 1e20).abs() / 1e20 < 1e-5);
+
+    let inf = Vector::<Lab, Meter, f64>::new(f64::INFINITY, 0.0, 0.0);
+    assert!(inf.magnitude().value().is_infinite());
+}
+
+#[test]
+fn planar_dot_try_dot_and_try_to_unit() {
+    let a = planar::Vector::<Lab, Meter, f32>::new(3.0, 4.0);
+    let b = planar::Vector::<Lab, Meter, f32>::new(1.0, 0.0);
+    assert!((a.dot(&b).value() - 3.0).abs() < 1e-6);
+    assert!((a.try_dot(&b).unwrap().value() - 3.0).abs() < 1e-6);
+    assert!((a.magnitude_squared().value() - 25.0).abs() < 1e-5);
+
+    let exact = planar::Vector::<Lab, Meter, i32>::new(2000, 0);
+    let km = exact.try_to_unit::<Kilometer>().unwrap();
+    assert_eq!(km.x().value(), 2);
+
+    let pos = planar::Position::<Origin, Lab, Meter, i32>::new(2000, 0);
+    let pos_km = pos.try_to_unit::<Kilometer>().unwrap();
+    assert_eq!(pos_km.x().value(), 2);
+}
+
+#[test]
+fn planar_magnitude_uses_hypot_for_large_f32() {
+    let v = planar::Vector::<Lab, Meter, f32>::new(1e30, 0.0);
+    let mag = v.magnitude().value();
+    assert!(mag.is_finite());
+    assert!((mag - 1e30).abs() / 1e30 < 1e-5);
+}
+
+#[test]
+fn translation_and_rotation2_preserve_f32() {
+    use affn::ops::{Rotation2, Translation3};
+    use qtty::Quantity;
+
+    let t = Translation3::<Meter, f32>::new(1.0, 2.0, 3.0).unwrap();
+    assert_eq!(t.apply_array([0.0, 0.0, 0.0]).unwrap(), [1.0, 2.0, 3.0]);
+
+    let r = Rotation2::<f32>::new(Quantity::new(0.0)).unwrap();
+    assert_eq!(r.apply_array([1.0_f32, 2.0]), [1.0, 2.0]);
+}

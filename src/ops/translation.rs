@@ -3,8 +3,9 @@
 use crate::cartesian::xyz::XYZ;
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
+use core::ops::Neg;
 use qtty::unit::Meter;
-use qtty::{Quantity, Unit};
+use qtty::{Quantity, Real, Scalar, Unit};
 
 /// A finite unit-typed translation in 3D space.
 ///
@@ -18,56 +19,72 @@ use qtty::{Quantity, Unit};
 /// The type parameter `U` carries the unit of the displacement components,
 /// so that mixing translations built from different units is a compile-time
 /// error when applied to typed coordinates.
-///
-/// # Usage
-///
-/// Translations apply only to positions (affine points), not to directions
-/// or vectors (which are translation-invariant).
-///
-/// # Unit Safety
-///
-/// `Translation3<AU>` applied to a `Position<C, F, AU>` shifts it by the
-/// stored AU values. Applying it to a `Position<C, F, KM>` is a compile-time
-/// error because the unit parameters do not match.
-///
-/// Use [`to_unit`](Self::to_unit) to convert a translation from one unit to another
-/// (performing the appropriate scale factor).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Translation3<U: Unit = Meter> {
+pub struct Translation3<U: Unit = Meter, S: Scalar = f64> {
     /// The translation vector components, in unit `U`.
-    v: [f64; 3],
+    v: [S; 3],
     _unit: PhantomData<U>,
 }
 
-impl<U: Unit> Translation3<U> {
+impl<U: Unit, S: Scalar> Translation3<U, S> {
     /// Zero translation (no displacement).
     pub const ZERO: Self = Self {
-        v: [0.0, 0.0, 0.0],
+        v: [S::ZERO, S::ZERO, S::ZERO],
         _unit: PhantomData,
     };
 
-    /// Creates a new translation from raw component values in unit `U`.
-    /// Creates a translation from finite components in unit `U`.
+    /// Creates a translation without finiteness checks.
     #[inline]
-    pub const fn new(x: f64, y: f64, z: f64) -> Result<Self, NumericalError> {
+    pub const fn from_array_unchecked(v: [S; 3]) -> Self {
+        Self {
+            v,
+            _unit: PhantomData,
+        }
+    }
+
+    #[inline]
+    pub(super) fn shift(&self, input: [S; 3]) -> [S; 3] {
+        crate::components::add(input, self.v)
+    }
+
+    /// Returns the translation as an array.
+    #[inline]
+    pub const fn as_array(&self) -> &[S; 3] {
+        &self.v
+    }
+
+    /// Returns the stored components in unit `U`.
+    #[inline]
+    pub fn as_quantities(&self) -> [Quantity<U, S>; 3] {
+        self.v.map(Quantity::new)
+    }
+
+    /// Returns the translation as an `XYZ<S>`.
+    #[inline]
+    pub fn as_xyz(&self) -> XYZ<S> {
+        XYZ::from_array(self.v)
+    }
+}
+
+impl<U: Unit, S: Real> Translation3<U, S> {
+    /// Creates a new translation from raw component values in unit `U`.
+    #[inline]
+    pub fn new(x: S, y: S, z: S) -> Result<Self, NumericalError> {
         Self::from_array([x, y, z])
     }
 
     /// Creates a translation from an array, rejecting non-finite offsets.
     #[inline]
-    pub const fn from_array(v: [f64; 3]) -> Result<Self, NumericalError> {
+    pub fn from_array(v: [S; 3]) -> Result<Self, NumericalError> {
         if !v[0].is_finite() || !v[1].is_finite() || !v[2].is_finite() {
             return Err(NumericalError::NonFiniteInput);
         }
-        Ok(Self {
-            v,
-            _unit: PhantomData,
-        })
+        Ok(Self::from_array_unchecked(v))
     }
 
     /// Creates an offset from arithmetic whose inputs are finite.
     #[inline]
-    pub(crate) fn from_result(v: [f64; 3]) -> Result<Self, NumericalError> {
+    pub(crate) fn from_result(v: [S; 3]) -> Result<Self, NumericalError> {
         Ok(Self {
             v: numerical::finite_result(v)?,
             _unit: PhantomData,
@@ -76,10 +93,44 @@ impl<U: Unit> Translation3<U> {
 
     /// Creates a translation from finite Cartesian components.
     #[inline]
-    pub fn from_xyz(xyz: XYZ<f64>) -> Result<Self, NumericalError> {
+    pub fn from_xyz(xyz: XYZ<S>) -> Result<Self, NumericalError> {
         Self::from_array(*xyz.as_array())
     }
 
+    /// Creates a translation from typed [`Quantity`] values.
+    #[inline]
+    pub fn from_quantities(v: [Quantity<U, S>; 3]) -> Result<Self, NumericalError> {
+        Self::from_array(v.map(Quantity::value))
+    }
+
+    /// Composes two translations. Returns an error if the sum overflows.
+    #[inline]
+    pub fn compose(&self, other: &Self) -> Result<Self, NumericalError> {
+        Self::from_result(crate::components::add(self.v, other.v))
+    }
+
+    /// Applies this translation to a raw array.
+    #[inline]
+    pub fn apply_array(&self, v: [S; 3]) -> Result<[S; 3], NumericalError> {
+        numerical::checked_apply(v, |input| self.shift(input))
+    }
+
+    /// Applies this translation to an `XYZ<S>`.
+    #[inline]
+    pub fn apply_xyz(&self, xyz: XYZ<S>) -> Result<XYZ<S>, NumericalError> {
+        self.apply_array(*xyz.as_array()).map(XYZ::from_array)
+    }
+
+    /// Converts this translation to a different unit of the same dimension.
+    #[inline]
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Translation3<U2, S>, NumericalError> {
+        Translation3::from_result(super::convert_offset::<U, U2, S, 3>(self.v)?)
+    }
+}
+
+impl<U: Unit, S: Scalar + Neg<Output = S>> Translation3<U, S> {
     /// Returns the inverse translation. Negating a finite offset is exact.
     #[inline]
     #[must_use]
@@ -89,96 +140,15 @@ impl<U: Unit> Translation3<U> {
             _unit: PhantomData,
         }
     }
-
-    /// Composes two translations. Returns an error if the sum overflows.
-    #[inline]
-    pub fn compose(&self, other: &Self) -> Result<Self, NumericalError> {
-        Self::from_result(crate::components::add(self.v, other.v))
-    }
-
-    /// Applies this translation to a raw `[f64; 3]` array.
-    ///
-    /// Input coordinates use the offset unit. Non-finite input and overflow
-    /// return recoverable numerical errors.
-    #[inline]
-    pub fn apply_array(&self, v: [f64; 3]) -> Result<[f64; 3], NumericalError> {
-        numerical::checked_apply(v, |input| self.shift(input))
-    }
-
-    #[inline]
-    pub(super) fn shift(&self, input: [f64; 3]) -> [f64; 3] {
-        crate::components::add(input, self.v)
-    }
-
-    /// Applies this translation to an `XYZ<f64>`.
-    #[inline]
-    pub fn apply_xyz(&self, xyz: XYZ<f64>) -> Result<XYZ<f64>, NumericalError> {
-        self.apply_array(*xyz.as_array()).map(XYZ::from_array)
-    }
-
-    /// Returns the translation as an array.
-    #[inline]
-    pub const fn as_array(&self) -> &[f64; 3] {
-        &self.v
-    }
-
-    /// Returns the stored components in unit `U`.
-    #[inline]
-    pub fn as_quantities(&self) -> [Quantity<U>; 3] {
-        self.v.map(Quantity::new)
-    }
-
-    /// Returns the translation as an `XYZ<f64>`.
-    #[inline]
-    pub fn as_xyz(&self) -> XYZ<f64> {
-        XYZ::new(self.v[0], self.v[1], self.v[2])
-    }
-
-    /// Converts this translation to a different unit of the same dimension.
-    ///
-    /// The stored magnitudes are scaled by the appropriate conversion factor.
-    #[inline]
-    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
-        &self,
-    ) -> Result<Translation3<U2>, NumericalError> {
-        Translation3::from_result(super::convert_offset::<U, U2, 3>(self.v)?)
-    }
 }
 
-impl Translation3 {
-    /// Creates a translation from typed [`Quantity`] values.
-    ///
-    /// The raw `f64` magnitudes are extracted and stored. The returned
-    /// translation is typed to the same unit as the input quantities.
-    ///
-    /// # Example
-    /// ```
-    /// use affn::ops::Translation3;
-    /// use qtty::unit::Meter;
-    /// use qtty::Quantity;
-    ///
-    /// let t = Translation3::from_quantities([
-    ///     Quantity::<Meter>::new(1.0),
-    ///     Quantity::<Meter>::new(0.5),
-    ///     Quantity::<Meter>::new(-0.3),
-    /// ]).unwrap();
-    /// assert!((t.as_array()[0] - 1.0).abs() < 1e-12);
-    /// ```
-    #[inline]
-    pub fn from_quantities<U: Unit>(
-        v: [Quantity<U>; 3],
-    ) -> Result<Translation3<U>, NumericalError> {
-        Translation3::<U>::new(v[0].value(), v[1].value(), v[2].value())
-    }
-}
-
-impl<U: Unit> Default for Translation3<U> {
+impl<U: Unit, S: Scalar> Default for Translation3<U, S> {
     fn default() -> Self {
         Self::ZERO
     }
 }
 
-impl<U: Unit> core::ops::Add for Translation3<U> {
+impl<U: Unit, S: Real> core::ops::Add for Translation3<U, S> {
     type Output = Result<Self, NumericalError>;
 
     #[inline]
@@ -187,9 +157,9 @@ impl<U: Unit> core::ops::Add for Translation3<U> {
     }
 }
 
-forward_ref_binop! { impl[U: Unit] Add, add for Translation3<U>, Translation3<U> }
+forward_ref_binop! { impl[U: Unit, S: Real] Add, add for Translation3<U, S>, Translation3<U, S> }
 
-impl<U: Unit> core::ops::Neg for Translation3<U> {
+impl<U: Unit, S: Scalar + Neg<Output = S>> core::ops::Neg for Translation3<U, S> {
     type Output = Self;
 
     #[inline]
@@ -198,25 +168,19 @@ impl<U: Unit> core::ops::Neg for Translation3<U> {
     }
 }
 
-forward_ref_unop! { impl[U: Unit] Neg, neg for Translation3<U> }
+forward_ref_unop! { impl[U: Unit, S: Scalar + Neg<Output = S>] Neg, neg for Translation3<U, S> }
 
-/// Applies a translation to a raw `[f64; 3]` point: `p + t`.
-///
-/// The caller is responsible for ensuring the array values are in the
-/// same unit as the translation.
-impl<U: Unit> core::ops::Mul<[f64; 3]> for Translation3<U> {
-    type Output = Result<[f64; 3], NumericalError>;
+/// Applies a translation to a raw point: `p + t`.
+impl<U: Unit, S: Real> core::ops::Mul<[S; 3]> for Translation3<U, S> {
+    type Output = Result<[S; 3], NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: [f64; 3]) -> Self::Output {
+    fn mul(self, rhs: [S; 3]) -> Self::Output {
         self.apply_array(rhs)
     }
 }
 
-forward_ref_binop! { impl[U: Unit] Mul, mul for Translation3<U>, [f64; 3] }
-
-// Mul<[Quantity<U>; 3]>, Mul<XYZ<Quantity<U>>>, and Mul<Position<C,F,U>>
-// are implemented directly in the parent module (ops/mod.rs).
+forward_ref_binop! { impl[U: Unit, S: Real] Mul, mul for Translation3<U, S>, [S; 3] }
 
 #[cfg(test)]
 mod tests {
@@ -342,7 +306,6 @@ mod tests {
             Quantity::<Meter>::new(-0.3),
         ];
         let t = Translation3::from_quantities(q).unwrap();
-        // t is now Translation3<Meter>
         assert!((t.v[0] - 1.0).abs() < EPSILON);
         assert!((t.v[1] - 0.5).abs() < EPSILON);
         assert!((t.v[2] - (-0.3)).abs() < EPSILON);
@@ -378,5 +341,11 @@ mod tests {
         assert!((back[0].value() - original[0].value()).abs() < EPSILON);
         assert!((back[1].value() - original[1].value()).abs() < EPSILON);
         assert!((back[2].value() - original[2].value()).abs() < EPSILON);
+    }
+
+    #[test]
+    fn f32_translation_preserves_scalar() {
+        let t = Translation3::<Meter, f32>::new(1.0, 2.0, 3.0).unwrap();
+        assert_eq!(t.apply_array([0.0_f32, 0.0, 0.0]).unwrap(), [1.0, 2.0, 3.0]);
     }
 }

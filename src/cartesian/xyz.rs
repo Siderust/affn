@@ -141,7 +141,7 @@ impl<S: Real> XYZ<S> {
 
     #[inline]
     pub(crate) fn raw_norm(&self) -> S {
-        self.raw_dot(self).sqrt()
+        crate::components::norm(self.0)
     }
 
     #[inline]
@@ -157,6 +157,11 @@ impl<S: Real> XYZ<S> {
     #[inline]
     pub(crate) fn raw_normalize_unchecked(&self) -> Self {
         Self(crate::components::divide(self.0, self.raw_norm()))
+    }
+
+    #[inline]
+    pub(crate) fn raw_scale(&self, factor: S) -> Self {
+        Self(crate::components::scale(self.0, factor))
     }
 }
 

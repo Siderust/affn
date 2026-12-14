@@ -55,18 +55,21 @@ use crate::cartesian::{Direction, Position, Vector};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Unit};
+use qtty::{Quantity, Real, Unit};
 
 /// Converts a finite offset and rejects overflow or underflow to zero.
-fn convert_offset<U: Unit, V: Unit<Dim = U::Dim, Kind = U::Kind>, const N: usize>(
-    source: [f64; N],
-) -> Result<[f64; N], crate::NumericalError> {
+fn convert_offset<U, V, S, const N: usize>(source: [S; N]) -> Result<[S; N], crate::NumericalError>
+where
+    U: Unit,
+    V: Unit<Dim = U::Dim, Kind = U::Kind>,
+    S: Real,
+{
     let values =
-        crate::components::to_unit(source.map(Quantity::<U>::new)).map(Quantity::<V>::value);
+        crate::components::to_unit(source.map(Quantity::<U, S>::new)).map(Quantity::<V, S>::value);
     if source
         .iter()
         .zip(values)
-        .any(|(&from, to)| from != 0.0 && to == 0.0)
+        .any(|(&from, to)| from != S::ZERO && to == S::ZERO)
     {
         return Err(crate::NumericalError::OutOfRange);
     }

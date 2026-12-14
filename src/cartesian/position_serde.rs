@@ -8,21 +8,22 @@ use crate::serde_utils::{collect_field, has_center_params, skip_unknown, take_re
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::length::LengthUnit;
-use qtty::Quantity;
+use qtty::{Quantity, Scalar};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};
 
 use alloc::string::String;
 
-impl<C, F, U> Serialize for Position<C, F, U>
+impl<C, F, U, Sc> Serialize for Position<C, F, U, Sc>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    Sc: Scalar + Serialize,
     C::Params: Serialize + 'static,
 {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    fn serialize<Ser: serde::Serializer>(&self, serializer: Ser) -> Result<Ser::Ok, Ser::Error> {
         let has_params = has_center_params(self.center_params());
         let field_count = if has_params { 2 } else { 1 };
 
@@ -35,33 +36,35 @@ where
     }
 }
 
-impl<'de, C, F, U> Deserialize<'de> for Position<C, F, U>
+impl<'de, C, F, U, Sc> Deserialize<'de> for Position<C, F, U, Sc>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    Sc: Scalar + Deserialize<'de>,
     C::Params: Deserialize<'de> + 'static,
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct PositionVisitor<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit>(
-            PhantomData<(C, F, U)>,
+        struct PositionVisitor<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, Sc>(
+            PhantomData<(C, F, U, Sc)>,
         );
 
-        impl<'de, C, F, U> Visitor<'de> for PositionVisitor<C, F, U>
+        impl<'de, C, F, U, Sc> Visitor<'de> for PositionVisitor<C, F, U, Sc>
         where
             C: ReferenceCenter,
             F: ReferenceFrame,
             U: LengthUnit,
+            Sc: Scalar + Deserialize<'de>,
             C::Params: Deserialize<'de> + 'static,
         {
-            type Value = Position<C, F, U>;
+            type Value = Position<C, F, U, Sc>;
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 formatter.write_str("struct Position")
             }
 
             fn visit_map<V: MapAccess<'de>>(self, mut map: V) -> Result<Self::Value, V::Error> {
-                let mut xyz: Option<XYZ<Quantity<U>>> = None;
+                let mut xyz: Option<XYZ<Quantity<U, Sc>>> = None;
                 let mut center_params: Option<C::Params> = None;
 
                 while let Some(key) = map.next_key::<String>()? {

@@ -9,7 +9,7 @@ use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::unit::UnitMul;
 use qtty::{Quantity, Real, Scalar, Unit};
 
-use crate::numerical::{is_finite, NumericalError};
+use crate::numerical::NumericalError;
 
 #[inline]
 pub(crate) fn add<T: Copy + Add<Output = T>, const N: usize>(lhs: [T; N], rhs: [T; N]) -> [T; N] {
@@ -84,13 +84,14 @@ where
         .fold(Quantity::zero(), |sum, product| sum + product)
 }
 
-/// Fallible unit-aware dot product.
+/// Fallible unit-aware dot product for [`Real`] scalars.
 ///
-/// Each product uses [`Quantity::try_mul`], so overflow, flushing nonzero
-/// factors to zero and exact precision loss are reported instead of panicking
-/// or rounding silently. Floating-point accumulation is validated afterwards.
-/// Exact accumulation inherits qtty's `Add` contract because qtty does not yet
-/// provide a checked quantity addition.
+/// Restricted to real scalars because qtty 0.9 provides checked multiply but
+/// not checked add. After each `try_mul`, the running sum is validated with
+/// [`Real::is_finite`]: overflow to infinity is reported as
+/// [`NumericalError::OutOfRange`] instead of returning a wrapped Exact sum.
+/// Exact scalars keep the ordinary [`dot_quantities`] operator, which inherits
+/// qtty's unchecked `Quantity` addition contract.
 pub(crate) fn try_dot_quantities<A, B, S, const N: usize>(
     lhs: [Quantity<A, S>; N],
     rhs: [Quantity<B, S>; N],
@@ -98,20 +99,30 @@ pub(crate) fn try_dot_quantities<A, B, S, const N: usize>(
 where
     A: Unit + UnitMul<B>,
     B: Unit,
-    S: ScalarUnitConvert,
+    S: Real + ScalarUnitConvert,
 {
-    if !lhs.iter().all(|q| is_finite(q.value())) || !rhs.iter().all(|q| is_finite(q.value())) {
+    if !lhs.iter().all(|q| q.value().is_finite()) || !rhs.iter().all(|q| q.value().is_finite()) {
         return Err(NumericalError::NonFiniteInput);
     }
     let mut sum = Quantity::zero();
     for (a, b) in lhs.into_iter().zip(rhs) {
         sum += a.try_mul(b)?;
+        if !sum.value().is_finite() {
+            return Err(NumericalError::OutOfRange);
+        }
     }
-    if is_finite(sum.value()) {
-        Ok(sum)
-    } else {
-        Err(NumericalError::OutOfRange)
-    }
+    Ok(sum)
+}
+
+/// Euclidean norm without intermediate overflow of squared components.
+///
+/// Uses the scalar's [`Real::hypot`] fold so that, for example,
+/// `[1e30_f32, 0, 0]` yields `1e30` instead of overflowing `1e30²`.
+#[inline]
+pub(crate) fn norm<S: Real, const N: usize>(values: [S; N]) -> S {
+    values
+        .into_iter()
+        .fold(S::ZERO, |acc, value| acc.hypot(value))
 }
 
 /// Divides components directly to preserve the calling operation's norm and

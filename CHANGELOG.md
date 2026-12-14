@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Fallible `try_dot` is restricted to `Real` scalars and validates the running
+  sum after each product, so accumulation overflow cannot succeed silently.
+- Euclidean magnitude uses a hypot fold to avoid intermediate overflow of
+  squared components for large finite `f32`/`f64` vectors.
+
+### Changed
+- Cartesian Serde implementations are scalar-generic (`Vector` / `Position` /
+  `Direction`) while preserving the default `f64` wire format.
+- Planar geometry gains `try_to_unit`, `dot`, `try_dot`, and `magnitude_squared`
+  via the shared component kernel.
+- `Rotation2` / `Rotation3`, translations and isometries accept a trailing
+  scalar parameter (`S = f64` by default). Angle constructors require
+  `Transcendental`.
+
+### Documentation
+- `doc/scalar-algebra.md` updated with numerical contracts, serialization,
+  transformation support, and precise qtty angle-helper upstream blockers.
+
 ## [0.12.2] - 2026-12-12
 ### Fix
 - **release**: transition synchronized versions to native Commitizen updates

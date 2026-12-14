@@ -26,7 +26,9 @@ use crate::algebra::{Point2, Space, Vector2};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use crate::ops::{Isometry2, Rotation2, Translation2};
+use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::length::LengthUnit;
+use qtty::unit::UnitMul;
 use qtty::{Quantity, Real, Scalar, Transcendental, Unit};
 
 #[derive(Debug, Copy, Clone)]
@@ -121,6 +123,19 @@ impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
         }
     }
 
+    /// Converts under qtty's exact-by-default conversion policy.
+    #[inline]
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Vector<F, U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        Ok(Vector {
+            xy: self.xy.try_to_unit()?,
+        })
+    }
+
     /// Relabels metadata without changing coordinates. The caller must establish
     /// that the components already use basis `F2`.
     #[inline]
@@ -131,12 +146,41 @@ impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
 }
 
 impl<F: ReferenceFrame, U: Unit, S: Real> Vector<F, U, S> {
+    /// Euclidean magnitude via a hypot fold (avoids intermediate overflow).
     #[inline]
     #[must_use]
     pub fn magnitude(&self) -> Quantity<U, S> {
-        let x = self.x().value();
-        let y = self.y().value();
-        Quantity::new(x.hypot(y))
+        Quantity::new(crate::components::norm([
+            self.x().value(),
+            self.y().value(),
+        ]))
+    }
+}
+
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U, S> {
+    /// Squared magnitude in the product unit `U·U`.
+    #[inline]
+    #[must_use]
+    pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output, S> {
+        crate::components::dot_quantities(self.components(), self.components())
+    }
+
+    /// Dot product with another planar vector.
+    #[inline]
+    #[must_use]
+    pub fn dot(&self, other: &Self) -> Quantity<<U as UnitMul<U>>::Output, S> {
+        crate::components::dot_quantities(self.components(), other.components())
+    }
+}
+
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vector<F, U, S> {
+    /// Fallible dot product with checked multiply and finite accumulation.
+    #[inline]
+    pub fn try_dot(
+        &self,
+        other: &Self,
+    ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, crate::NumericalError> {
+        crate::components::try_dot_quantities(self.components(), other.components())
     }
 }
 
@@ -235,6 +279,17 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
         Position::new_with_params(self.center_params.clone(), self.x().to(), self.y().to())
     }
 
+    /// Converts under qtty's exact-by-default conversion policy.
+    #[inline]
+    pub fn try_to_unit<U2: LengthUnit>(&self) -> Result<Position<C, F, U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+        C::Params: Clone,
+    {
+        let [x, y] = crate::components::try_to_unit([self.x(), self.y()])?;
+        Ok(Position::new_with_params(self.center_params.clone(), x, y))
+    }
+
     /// Relabels metadata without changing coordinates. The caller must establish
     /// that the components already use basis `F2`.
     #[inline]
@@ -248,12 +303,14 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
 }
 
 impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, F, U, S> {
+    /// Radial distance from the origin using a hypot fold.
     #[inline]
     #[must_use]
     pub fn distance(&self) -> Quantity<U, S> {
-        let x = self.x().value();
-        let y = self.y().value();
-        Quantity::new(x.hypot(y))
+        Quantity::new(crate::components::norm([
+            self.x().value(),
+            self.y().value(),
+        ]))
     }
 }
 

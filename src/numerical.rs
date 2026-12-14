@@ -57,16 +57,21 @@ impl From<ConversionError> for NumericalError {
 
 /// Returns `true` when `value` is neither NaN nor infinite.
 ///
-/// Exact scalars have no NaN or infinity states. The identity `x - x == 0`
-/// accepts them without an `f64` round trip, and rejects IEEE non-finite
-/// floating-point values because NaN comparisons are never equal.
+/// Prefer [`Real::is_finite`] for floating-point inputs. Exact scalars have no
+/// NaN or infinity states, so this helper always returns `true` for them
+/// without performing arithmetic: `value - value` is not a valid probe for
+/// every scalar family (signed integer overflow at `MIN` panics in debug).
 #[inline]
-pub(crate) fn is_finite<S: Scalar>(value: S) -> bool {
-    // Exact scalars: always true. Real scalars: equivalent to `is_finite()`.
-    #[allow(clippy::eq_op)]
-    {
-        value - value == S::ZERO
-    }
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn is_finite_exact<S: Scalar>(_value: S) -> bool {
+    true
+}
+
+/// Returns `true` when a [`Real`] value is finite.
+#[inline]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn is_finite<S: Real>(value: S) -> bool {
+    value.is_finite()
 }
 
 /// Machine epsilon of a [`Real`] scalar.
@@ -189,7 +194,8 @@ mod tests {
 
     #[test]
     fn generic_finiteness_accepts_exact_scalars() {
-        assert!(is_finite(i32::MAX));
+        assert!(is_finite_exact(i32::MAX));
+        assert!(is_finite_exact(i32::MIN));
         assert!(is_finite(1.5_f32));
         assert!(!is_finite(f64::NAN));
         assert!(!is_finite(f32::INFINITY));

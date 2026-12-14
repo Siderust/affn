@@ -286,18 +286,35 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U,
     ///
     /// Returns a quantity in the squared unit `U·U`. Products follow qtty's
     /// quantity multiplication contract; exact scalars panic on an
-    /// unrepresentable product, which [`try_dot`](Self::try_dot) reports.
+    /// unrepresentable product. For floating-point scalars,
+    /// [`try_dot`](Self::try_dot) reports non-finite intermediate results.
     #[inline]
     pub fn dot(&self, other: &Self) -> Quantity<<U as UnitMul<U>>::Output, S> {
         crate::components::dot_quantities(*self.as_array(), *other.as_array())
     }
 
+    /// Computes the cross product with another vector.
+    ///
+    /// Returns a vector whose components are in the squared unit `U·U`.
+    /// Intermediate products inherit qtty's unchecked `Quantity` multiplication;
+    /// exact-scalar overflow follows the primitive arithmetic contract.
+    #[inline]
+    pub fn cross(&self, other: &Self) -> Vector<F, <U as UnitMul<U>>::Output, S> {
+        Vector::from_xyz(XYZ::from_array(crate::components::cross(
+            *self.as_array(),
+            *other.as_array(),
+        )))
+    }
+}
+
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vector<F, U, S> {
     /// Computes the dot product, reporting unrepresentable results.
     ///
+    /// Restricted to [`Real`] scalars so overflow is observable as a
+    /// non-finite running sum (qtty 0.9 has no checked quantity addition).
     /// Non-finite components return
     /// [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput).
-    /// Product overflow, a nonzero product flushed to zero, exact precision
-    /// loss or a non-finite floating-point sum return
+    /// Product overflow or a non-finite sum return
     /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange).
     #[inline]
     pub fn try_dot(
@@ -305,17 +322,6 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U,
         other: &Self,
     ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, crate::NumericalError> {
         crate::components::try_dot_quantities(*self.as_array(), *other.as_array())
-    }
-
-    /// Computes the cross product with another vector.
-    ///
-    /// Returns a vector whose components are in the squared unit `U·U`.
-    #[inline]
-    pub fn cross(&self, other: &Self) -> Vector<F, <U as UnitMul<U>>::Output, S> {
-        Vector::from_xyz(XYZ::from_array(crate::components::cross(
-            *self.as_array(),
-            *other.as_array(),
-        )))
     }
 }
 

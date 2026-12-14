@@ -174,22 +174,22 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
 
     /// Computes the inner product, reporting unrepresentable results.
     ///
-    /// Returns [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput)
-    /// for NaN or infinite components. Each product uses
-    /// [`Quantity::try_mul`]; overflow, a nonzero product flushed to zero, or
-    /// exact precision loss maps to
-    /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange), as
-    /// does a non-finite floating-point sum. Intermediate overflow can
-    /// therefore fail even if the exact inner product would fit. qtty has no
-    /// checked addition, so exact-scalar accumulation inherits the primitive
-    /// `Add` contract.
+    /// Restricted to [`Real`] scalars: qtty 0.9 provides checked multiply but
+    /// not checked add, so fully checked accumulation is only defined where
+    /// overflow is observable as a non-finite sum. Non-finite inputs return
+    /// [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput).
+    /// Each product uses [`Quantity::try_mul`]; product overflow or a
+    /// non-finite running sum returns
+    /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange).
+    /// Exact scalars keep ordinary [`Self::dot`], which inherits unchecked
+    /// `Quantity` addition.
     #[inline]
     pub fn try_dot<V>(
         self,
         rhs: Vector<Sp, V, N, S>,
     ) -> Result<Quantity<<U as UnitMul<V>>::Output, S>, crate::NumericalError>
     where
-        S: ScalarUnitConvert,
+        S: Real + ScalarUnitConvert,
         V: Unit,
         U: UnitMul<V>,
     {
