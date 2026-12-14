@@ -17,10 +17,10 @@ use qtty::{Quantity, Real, Transcendental, Unit};
 ///
 /// - Right-handed coordinate system assumed.
 /// - Matrix applied as `y = R * x` (column vector convention).
-/// - The stored matrix has positive orientation, with orthogonality and
-///   determinant residuals below `1e-12`. Its transpose is the inverse to
-///   that numerical accuracy. Composition restores orthogonality when the
-///   product exceeds the roundoff threshold.
+/// - The stored matrix has positive orientation. Acceptance uses a scalar-
+///   aware tolerance (`max(1e-7, 32 ε)`); composition restores orthogonality
+///   when residuals exceed roughly `16 ε`. Its transpose is the inverse to
+///   that accuracy for the active [`Real`] scalar.
 ///
 /// # Example
 ///
@@ -59,7 +59,7 @@ impl<S: Real> Rotation3<S> {
     /// Creates a rotation matrix from raw row-major data, validating orthogonality.
     ///
     /// Returns an error if `m` is not a proper rotation matrix (i.e., `Mᵀ·M` is not
-    /// close to the identity within tolerance `1e-7`, or `det(M)` is not close to +1).
+    /// close to the identity within `max(1e-7, 32 ε)`, or `det(M)` is not close to +1).
     ///
     /// Accepted matrices with residuals above roundoff are orthonormalized
     /// by preserving the first axis and the plane of the first two axes.

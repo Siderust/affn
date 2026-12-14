@@ -138,10 +138,21 @@ mod rational {
 }
 
 #[test]
-fn try_dot_reports_nonfinite_accumulation_for_f32() {
+fn try_dot_reports_product_overflow_for_f32() {
+    let a = Vector::<Lab, Meter, f32>::new(f32::MAX, 0.0, 0.0);
+    let b = Vector::<Lab, Meter, f32>::new(f32::MAX, 0.0, 0.0);
+    // Single product overflows before accumulation.
+    assert_eq!(a.try_dot(&b).err(), Some(affn::NumericalError::OutOfRange));
+}
+
+#[test]
+fn try_dot_reports_accumulation_overflow_for_f32() {
     let a = Vector::<Lab, Meter, f32>::new(f32::MAX, f32::MAX, 0.0);
-    let b = Vector::<Lab, Meter, f32>::new(f32::MAX, f32::MAX, 0.0);
-    // Each product overflows to infinity; fallible path must not succeed.
+    let b = Vector::<Lab, Meter, f32>::new(1.0, 1.0, 0.0);
+    // Each product is representable; the sum overflows.
+    let p0 = (a.x() * b.x()).value();
+    let p1 = (a.y() * b.y()).value();
+    assert!(p0.is_finite() && p1.is_finite());
     assert_eq!(a.try_dot(&b).err(), Some(affn::NumericalError::OutOfRange));
 }
 
@@ -153,6 +164,20 @@ fn try_dot_rejects_nonfinite_inputs() {
         a.try_dot(&b).err(),
         Some(affn::NumericalError::NonFiniteInput)
     );
+}
+
+#[test]
+fn try_dot_succeeds_for_ordinary_f64() {
+    let a = Vector::<Lab, Meter>::new(1.0, 2.0, 3.0);
+    let b = Vector::<Lab, Meter>::new(4.0, 5.0, 6.0);
+    assert!((a.try_dot(&b).unwrap().value() - 32.0).abs() < 1e-12);
+}
+
+#[test]
+fn try_dot_exact_keeps_ordinary_dot_only() {
+    let a = Vector::<Lab, Meter, i64>::new(1, 2, 3);
+    let b = Vector::<Lab, Meter, i64>::new(4, 5, 6);
+    assert_eq!(a.dot(&b).value(), 32);
 }
 
 #[test]

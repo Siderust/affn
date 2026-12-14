@@ -218,6 +218,7 @@ use crate::ops::{Isometry3, Rotation3, Translation3};
 use core::marker::PhantomData;
 use core::ops::Mul;
 use qtty::length::LengthUnit;
+use qtty::Real;
 use qtty::Unit;
 
 /// Phantom carrier for the four reference-system tags on [`Transform`].
@@ -253,7 +254,8 @@ where
 }
 
 /// Frame-only transform: same center, `FromFrame → ToFrame`, operator [`Rotation3`].
-pub type FrameTransform<C, FromFrame, ToFrame> = Transform<C, FromFrame, C, ToFrame, Rotation3>;
+pub type FrameTransform<C, FromFrame, ToFrame, S = f64> =
+    Transform<C, FromFrame, C, ToFrame, Rotation3<S>>;
 
 /// A passive change of basis for free vectors and directions.
 ///
@@ -262,17 +264,17 @@ pub type FrameTransform<C, FromFrame, ToFrame> = Transform<C, FromFrame, C, ToFr
 /// matrix and any origin motion.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BasisChange<From: ReferenceFrame, To: ReferenceFrame> {
-    rotation: Rotation3,
+pub struct BasisChange<From: ReferenceFrame, To: ReferenceFrame, S: Real = f64> {
+    rotation: Rotation3<S>,
     frames: PhantomData<fn(From) -> To>,
 }
 
-impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
+impl<From: ReferenceFrame, To: ReferenceFrame, S: Real> BasisChange<From, To, S> {
     /// Binds a right-handed coordinate map to its source and destination bases.
     ///
     /// The columns are the source basis axes expressed in the destination
     /// basis. Supply bases of the same handedness.
-    pub const fn new(rotation: Rotation3) -> Self {
+    pub const fn new(rotation: Rotation3<S>) -> Self {
         Self {
             rotation,
             frames: PhantomData,
@@ -283,8 +285,8 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
     /// Moving-frame coordinate derivatives require additional kinematic terms.
     pub fn apply_vector<U: Unit>(
         self,
-        vector: Vector<From, U>,
-    ) -> Result<Vector<To, U>, crate::NumericalError> {
+        vector: Vector<From, U, S>,
+    ) -> Result<Vector<To, U, S>, crate::NumericalError> {
         Ok(Vector::from_array(
             self.apply_components(*vector.as_array())?,
         ))
@@ -293,8 +295,8 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
     #[inline]
     fn apply_components<U: Unit>(
         &self,
-        components: [qtty::Quantity<U>; 3],
-    ) -> Result<[qtty::Quantity<U>; 3], crate::NumericalError> {
+        components: [qtty::Quantity<U, S>; 3],
+    ) -> Result<[qtty::Quantity<U, S>; 3], crate::NumericalError> {
         crate::numerical::checked_apply(components.map(qtty::Quantity::value), |input| {
             self.rotation.apply_array(input)
         })
@@ -303,11 +305,41 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
 
     /// Changes the basis of a unit direction.
     #[must_use]
-    pub fn apply_direction(self, direction: Direction<From>) -> Direction<To> {
+    pub fn apply_direction(self, direction: Direction<From, S>) -> Direction<To, S> {
         (self.rotation * direction).relabel_frame_unchecked()
     }
 
+    /// Exchanges the source and destination bases.
+    #[must_use]
+    pub fn inverse(self) -> BasisChange<To, From, S> {
+        BasisChange::new(self.rotation.inverse())
+    }
+
+    /// Applies this change of basis before the next change of basis.
+    ///
+    /// ```compile_fail
+    /// use affn::{transform::BasisChange, DeriveReferenceFrame, Rotation3};
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Inertial;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Local;
+    /// let map = BasisChange::<Inertial, Local>::new(Rotation3::IDENTITY);
+    /// let _ = map.then(map);
+    /// ```
+    #[must_use]
+    pub fn then<Next: ReferenceFrame>(
+        self,
+        next: BasisChange<To, Next, S>,
+    ) -> BasisChange<From, Next, S> {
+        BasisChange::new(next.rotation * self.rotation)
+    }
+}
+
+impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To, f64> {
     /// Applies `R M Rᵀ` to a matrix expressed in the source basis.
+    ///
+    /// Frame-matrix congruence currently uses the `f64` matrix kernel; generic
+    /// real-scalar congruence is deferred with the matrix module.
     #[inline]
     #[must_use]
     pub fn apply_matrix(
@@ -337,40 +369,15 @@ impl<From: ReferenceFrame, To: ReferenceFrame> BasisChange<From, To> {
     ) -> crate::matrix3::SymmetricFrameMatrix3<To> {
         covariance.congruence_in(self.rotation.as_matrix())
     }
-
-    /// Exchanges the source and destination bases.
-    #[must_use]
-    pub fn inverse(self) -> BasisChange<To, From> {
-        BasisChange::new(self.rotation.inverse())
-    }
-
-    /// Applies this change of basis before the next change of basis.
-    ///
-    /// ```compile_fail
-    /// use affn::{transform::BasisChange, DeriveReferenceFrame, Rotation3};
-    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
-    /// struct Inertial;
-    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
-    /// struct Local;
-    /// let map = BasisChange::<Inertial, Local>::new(Rotation3::IDENTITY);
-    /// let _ = map.then(map);
-    /// ```
-    #[must_use]
-    pub fn then<Next: ReferenceFrame>(
-        self,
-        next: BasisChange<To, Next>,
-    ) -> BasisChange<From, Next> {
-        BasisChange::new(next.rotation * self.rotation)
-    }
 }
 
 /// Center-only transform: same frame, `FromCenter → ToCenter`, operator [`Translation3`].
-pub type CenterTransform<FromCenter, ToCenter, F, U> =
-    Transform<FromCenter, F, ToCenter, F, Translation3<U>>;
+pub type CenterTransform<FromCenter, ToCenter, F, U, S = f64> =
+    Transform<FromCenter, F, ToCenter, F, Translation3<U, S>>;
 
 /// Rigid (center + frame) transform with operator [`Isometry3`].
-pub type RigidTransform<FromCenter, FromFrame, ToCenter, ToFrame, U> =
-    Transform<FromCenter, FromFrame, ToCenter, ToFrame, Isometry3<U>>;
+pub type RigidTransform<FromCenter, FromFrame, ToCenter, ToFrame, U, S = f64> =
+    Transform<FromCenter, FromFrame, ToCenter, ToFrame, Isometry3<U, S>>;
 
 /// Failure when evaluating or composing a reference transform with bound centers.
 #[derive(Debug)]
@@ -407,7 +414,7 @@ impl From<crate::NumericalError> for TransformError {
 
 /// A rigid reference map bound to specific runtime center identities.
 #[derive(Debug, Clone)]
-pub struct BoundRigidTransform<C1, F1, C2, F2, U>
+pub struct BoundRigidTransform<C1, F1, C2, F2, U, S: Real = f64>
 where
     C1: AffineCenter,
     C2: AffineCenter,
@@ -417,10 +424,10 @@ where
 {
     source: C1::Params,
     destination: C2::Params,
-    map: RigidTransform<C1, F1, C2, F2, U>,
+    map: RigidTransform<C1, F1, C2, F2, U, S>,
 }
 
-impl<C1, F1, C2, F2, U> BoundRigidTransform<C1, F1, C2, F2, U>
+impl<C1, F1, C2, F2, U, S: Real> BoundRigidTransform<C1, F1, C2, F2, U, S>
 where
     C1: AffineCenter,
     C2: AffineCenter,
@@ -431,7 +438,7 @@ where
     /// Binds a rigid coordinate map to explicit source and destination identities.
     /// The additive translation is expressed in the destination basis.
     /// Use an identity rotation for a pure change of origin.
-    pub const fn new(source: C1::Params, destination: C2::Params, op: Isometry3<U>) -> Self {
+    pub const fn new(source: C1::Params, destination: C2::Params, op: Isometry3<U, S>) -> Self {
         Self {
             source,
             destination,
@@ -440,7 +447,10 @@ where
     }
 
     /// Maps a point whose center parameters equal the bound source identity.
-    pub fn apply(&self, pos: Position<C1, F1, U>) -> Result<Position<C2, F2, U>, TransformError> {
+    pub fn apply(
+        &self,
+        pos: Position<C1, F1, U, S>,
+    ) -> Result<Position<C2, F2, U, S>, TransformError> {
         if pos.center_params() != &self.source {
             return Err(TransformError::CenterMismatch(CenterParamsMismatchError {
                 operation: "BoundRigidTransform::apply",
@@ -455,8 +465,8 @@ where
     /// Composes two maps whose intermediate center identities agree.
     pub fn then<C3: AffineCenter, F3: ReferenceFrame>(
         self,
-        next: BoundRigidTransform<C2, F2, C3, F3, U>,
-    ) -> Result<BoundRigidTransform<C1, F1, C3, F3, U>, TransformError> {
+        next: BoundRigidTransform<C2, F2, C3, F3, U, S>,
+    ) -> Result<BoundRigidTransform<C1, F1, C3, F3, U, S>, TransformError> {
         if self.destination != next.source {
             return Err(TransformError::CenterMismatch(CenterParamsMismatchError {
                 operation: "BoundRigidTransform::then",
@@ -470,7 +480,9 @@ where
     }
 
     /// Reverses the map and exchanges the bound center identities.
-    pub fn inverse(self) -> Result<BoundRigidTransform<C2, F2, C1, F1, U>, crate::NumericalError> {
+    pub fn inverse(
+        self,
+    ) -> Result<BoundRigidTransform<C2, F2, C1, F1, U, S>, crate::NumericalError> {
         Ok(BoundRigidTransform::new(
             self.destination,
             self.source,
@@ -480,7 +492,7 @@ where
 
     /// Extracts the basis change for free vectors and directions.
     #[must_use]
-    pub const fn basis_change(&self) -> BasisChange<F1, F2> {
+    pub const fn basis_change(&self) -> BasisChange<F1, F2, S> {
         BasisChange::new(self.map.op.rotation())
     }
 }
@@ -540,7 +552,7 @@ impl<FromCenter, FromFrame, ToCenter, ToFrame, Op>
 // Public constructors (valid shapes only)
 // =============================================================================
 
-impl<C, F1, F2> Transform<C, F1, C, F2, Rotation3>
+impl<C, F1, F2, S: Real> Transform<C, F1, C, F2, Rotation3<S>>
 where
     C: ReferenceCenter,
     F1: ReferenceFrame,
@@ -556,12 +568,12 @@ where
     /// [`FrameTransform`] alias) so the compiler selects this constructor.
     #[inline]
     #[must_use]
-    pub const fn new(op: Rotation3) -> Self {
+    pub const fn new(op: Rotation3<S>) -> Self {
         Self::from_op_unchecked(op)
     }
 }
 
-impl<C1, C2, F, U> Transform<C1, F, C2, F, Translation3<U>>
+impl<C1, C2, F, U, S: Real> Transform<C1, F, C2, F, Translation3<U, S>>
 where
     C1: AffineCenter<Params = ()>,
     C2: AffineCenter<Params = ()>,
@@ -574,12 +586,12 @@ where
     /// `Transform::<C1, F, C2, F, Translation3<U>>::new(op)`.
     #[inline]
     #[must_use]
-    pub const fn new(op: Translation3<U>) -> Self {
+    pub const fn new(op: Translation3<U, S>) -> Self {
         Self::from_op_unchecked(op)
     }
 }
 
-impl<C1, F1, C2, F2, U> Transform<C1, F1, C2, F2, Isometry3<U>>
+impl<C1, F1, C2, F2, U, S: Real> Transform<C1, F1, C2, F2, Isometry3<U, S>>
 where
     C1: AffineCenter<Params = ()>,
     C2: AffineCenter<Params = ()>,
@@ -593,7 +605,7 @@ where
     /// `Transform::<C1, F1, C2, F2, Isometry3<U>>::new(op)`.
     #[inline]
     #[must_use]
-    pub const fn new(op: Isometry3<U>) -> Self {
+    pub const fn new(op: Isometry3<U, S>) -> Self {
         Self::from_op_unchecked(op)
     }
 }
@@ -602,7 +614,7 @@ where
 // Application: Rotation3 (frame-only; preserves center params)
 // =============================================================================
 
-impl<C, F1, F2> Transform<C, F1, C, F2, Rotation3>
+impl<C, F1, F2, S: Real> Transform<C, F1, C, F2, Rotation3<S>>
 where
     C: ReferenceCenter,
     F1: ReferenceFrame,
@@ -614,8 +626,8 @@ where
     #[inline]
     pub fn apply<U: LengthUnit>(
         self,
-        pos: Position<C, F1, U>,
-    ) -> Result<Position<C, F2, U>, crate::NumericalError>
+        pos: Position<C, F1, U, S>,
+    ) -> Result<Position<C, F2, U, S>, crate::NumericalError>
     where
         C::Params: Clone,
     {
@@ -628,33 +640,33 @@ where
 
     /// Extracts the typed linear map of this transform.
     #[must_use]
-    pub const fn basis_change(&self) -> BasisChange<F1, F2> {
+    pub const fn basis_change(&self) -> BasisChange<F1, F2, S> {
         BasisChange::new(self.op)
     }
 
     /// Changes the basis of a free vector.
     pub fn apply_vector<U: Unit>(
         self,
-        vector: Vector<F1, U>,
-    ) -> Result<Vector<F2, U>, crate::NumericalError> {
+        vector: Vector<F1, U, S>,
+    ) -> Result<Vector<F2, U, S>, crate::NumericalError> {
         self.basis_change().apply_vector(vector)
     }
 
     /// Changes the basis of a direction.
     #[must_use]
-    pub fn apply_direction(self, direction: Direction<F1>) -> Direction<F2> {
+    pub fn apply_direction(self, direction: Direction<F1, S>) -> Direction<F2, S> {
         self.basis_change().apply_direction(direction)
     }
 
     /// Returns the inverse frame transform (`F2 → F1`, same center).
     #[inline]
     #[must_use]
-    pub fn inverse(self) -> Transform<C, F2, C, F1, Rotation3> {
-        Transform::<C, F2, C, F1, Rotation3>::from_op_unchecked(self.op.inverse())
+    pub fn inverse(self) -> Transform<C, F2, C, F1, Rotation3<S>> {
+        Transform::<C, F2, C, F1, Rotation3<S>>::from_op_unchecked(self.op.inverse())
     }
 }
 
-impl<C, F1, F2, U> Mul<Position<C, F1, U>> for Transform<C, F1, C, F2, Rotation3>
+impl<C, F1, F2, U, S: Real> Mul<Position<C, F1, U, S>> for Transform<C, F1, C, F2, Rotation3<S>>
 where
     C: ReferenceCenter,
     C::Params: Clone,
@@ -662,10 +674,10 @@ where
     F2: ReferenceFrame,
     U: LengthUnit,
 {
-    type Output = Result<Position<C, F2, U>, crate::NumericalError>;
+    type Output = Result<Position<C, F2, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F1, U>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F1, U, S>) -> Self::Output {
         self.apply(rhs)
     }
 }
@@ -674,7 +686,7 @@ where
 // Application: Translation3 (center-only; Params = () only)
 // =============================================================================
 
-impl<C1, C2, F, U> Transform<C1, F, C2, F, Translation3<U>>
+impl<C1, C2, F, U, S: Real> Transform<C1, F, C2, F, Translation3<U, S>>
 where
     C1: AffineCenter<Params = ()>,
     C2: AffineCenter<Params = ()>,
@@ -688,30 +700,31 @@ where
     #[inline]
     pub fn apply(
         self,
-        pos: Position<C1, F, U>,
-    ) -> Result<Position<C2, F, U>, crate::NumericalError> {
+        pos: Position<C1, F, U, S>,
+    ) -> Result<Position<C2, F, U, S>, crate::NumericalError> {
         Ok(Position::from_array((), (self.op * *pos.as_array())?))
     }
 
     /// Returns the inverse center transform (`C2 → C1`, same frame).
     #[inline]
     #[must_use]
-    pub fn inverse(self) -> Transform<C2, F, C1, F, Translation3<U>> {
-        Transform::<C2, F, C1, F, Translation3<U>>::from_op_unchecked(self.op.inverse())
+    pub fn inverse(self) -> Transform<C2, F, C1, F, Translation3<U, S>> {
+        Transform::<C2, F, C1, F, Translation3<U, S>>::from_op_unchecked(self.op.inverse())
     }
 }
 
-impl<C1, C2, F, U> Mul<Position<C1, F, U>> for Transform<C1, F, C2, F, Translation3<U>>
+impl<C1, C2, F, U, S: Real> Mul<Position<C1, F, U, S>>
+    for Transform<C1, F, C2, F, Translation3<U, S>>
 where
     C1: AffineCenter<Params = ()>,
     C2: AffineCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
 {
-    type Output = Result<Position<C2, F, U>, crate::NumericalError>;
+    type Output = Result<Position<C2, F, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C1, F, U>) -> Self::Output {
+    fn mul(self, rhs: Position<C1, F, U, S>) -> Self::Output {
         self.apply(rhs)
     }
 }
@@ -720,7 +733,7 @@ where
 // Application: Isometry3 (center + frame; Params = () only)
 // =============================================================================
 
-impl<C1, F1, C2, F2, U> Transform<C1, F1, C2, F2, Isometry3<U>>
+impl<C1, F1, C2, F2, U, S: Real> Transform<C1, F1, C2, F2, Isometry3<U, S>>
 where
     C1: AffineCenter<Params = ()>,
     C2: AffineCenter<Params = ()>,
@@ -734,39 +747,40 @@ where
     #[inline]
     pub fn apply(
         self,
-        pos: Position<C1, F1, U>,
-    ) -> Result<Position<C2, F2, U>, crate::NumericalError> {
+        pos: Position<C1, F1, U, S>,
+    ) -> Result<Position<C2, F2, U, S>, crate::NumericalError> {
         Ok(Position::from_array((), (self.op * *pos.as_array())?))
     }
 
     /// Extracts the basis change independently of the origin shift.
     #[must_use]
-    pub const fn basis_change(&self) -> BasisChange<F1, F2> {
+    pub const fn basis_change(&self) -> BasisChange<F1, F2, S> {
         BasisChange::new(self.op.rotation())
     }
 
     /// Changes the basis of a free vector. The origin shift has no effect.
     pub fn apply_vector<V: Unit>(
         self,
-        vector: Vector<F1, V>,
-    ) -> Result<Vector<F2, V>, crate::NumericalError> {
+        vector: Vector<F1, V, S>,
+    ) -> Result<Vector<F2, V, S>, crate::NumericalError> {
         self.basis_change().apply_vector(vector)
     }
 
     /// Changes the basis of a unit direction. The origin shift has no effect.
     #[must_use]
-    pub fn apply_direction(self, direction: Direction<F1>) -> Direction<F2> {
+    pub fn apply_direction(self, direction: Direction<F1, S>) -> Direction<F2, S> {
         self.basis_change().apply_direction(direction)
     }
 
     /// Returns the inverse rigid transform.
     #[inline]
-    pub fn inverse(self) -> Result<Transform<C2, F2, C1, F1, Isometry3<U>>, crate::NumericalError> {
+    pub fn inverse(self) -> Result<RigidTransform<C2, F2, C1, F1, U, S>, crate::NumericalError> {
         Ok(Transform::from_op_unchecked(self.op.inverse()?))
     }
 }
 
-impl<C1, F1, C2, F2, U> Mul<Position<C1, F1, U>> for Transform<C1, F1, C2, F2, Isometry3<U>>
+impl<C1, F1, C2, F2, U, S: Real> Mul<Position<C1, F1, U, S>>
+    for Transform<C1, F1, C2, F2, Isometry3<U, S>>
 where
     C1: AffineCenter<Params = ()>,
     C2: AffineCenter<Params = ()>,
@@ -774,10 +788,10 @@ where
     F2: ReferenceFrame,
     U: LengthUnit,
 {
-    type Output = Result<Position<C2, F2, U>, crate::NumericalError>;
+    type Output = Result<Position<C2, F2, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C1, F1, U>) -> Self::Output {
+    fn mul(self, rhs: Position<C1, F1, U, S>) -> Self::Output {
         self.apply(rhs)
     }
 }

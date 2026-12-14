@@ -143,6 +143,7 @@ Examples:
 - `examples/09_scalar_fallible_units.rs` — `try_to_unit` contracts
 - `examples/10_scalar_capability_bounds.rs` — generic helpers bounded by capability
 - `examples/11_scalar_no_std_core.rs` — core-only public API shape
+- `examples/12_scalar_f32_transform.rs` — typed `f32` frame/center transforms
 
 ## Core Concepts
 

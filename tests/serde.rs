@@ -718,7 +718,76 @@ fn cartesian_direction_f32_round_trip_and_rejects_non_unit() {
 fn f64_vector_wire_format_compatibility() {
     let v = Vector::<TestFrame, Meter>::new(1.5, -2.25, 3.0);
     let json = serde_json::to_string(&v).unwrap();
-    assert!(json.contains("\"xyz\""));
+    assert_eq!(json, r#"{"xyz":[1.5,-2.25,3.0]}"#);
     let back: Vector<TestFrame, Meter> = serde_json::from_str(&json).unwrap();
     assert_eq!(back.x().value(), 1.5);
+    assert_eq!(back.y().value(), -2.25);
+    assert_eq!(back.z().value(), 3.0);
+
+    // Historical bare schema without unknown fields.
+    let legacy = r#"{"xyz":[0.0,1.0,0.0]}"#;
+    let unit: Vector<TestFrame, Meter> = serde_json::from_str(legacy).unwrap();
+    assert_eq!(unit.y().value(), 1.0);
+}
+
+#[test]
+fn f64_position_wire_format_with_and_without_params() {
+    let plain = Position::<TestCenter, TestFrame, Meter>::new(1.0, 2.0, 3.0);
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"xyz":[1.0,2.0,3.0]}"#
+    );
+
+    let params = CenterParams {
+        x: 10.0,
+        y: 20.0,
+        z: 30.0,
+    };
+    let with_params = Position::<ParameterizedCenter, TestFrame, Meter>::new_with_params(
+        params.clone(),
+        4.0,
+        5.0,
+        6.0,
+    );
+    let json = serde_json::to_string(&with_params).unwrap();
+    assert_eq!(
+        json,
+        r#"{"xyz":[4.0,5.0,6.0],"center_params":{"x":10.0,"y":20.0,"z":30.0}}"#
+    );
+    let back: Position<ParameterizedCenter, TestFrame, Meter> =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(back.center_params(), &params);
+}
+
+#[test]
+fn f32_position_with_params_round_trip() {
+    #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+    struct F32Params {
+        offset: f32,
+    }
+
+    #[derive(Debug, Copy, Clone)]
+    struct F32Center;
+
+    impl ReferenceCenter for F32Center {
+        type Params = F32Params;
+        fn center_name() -> &'static str {
+            "F32Center"
+        }
+    }
+
+    let pos = Position::<F32Center, TestFrame, Meter, f32>::new_with_params(
+        F32Params { offset: 1.25 },
+        0.5,
+        -1.0,
+        2.0,
+    );
+    let json = serde_json::to_string(&pos).unwrap();
+    assert_eq!(
+        json,
+        r#"{"xyz":[0.5,-1.0,2.0],"center_params":{"offset":1.25}}"#
+    );
+    let back: Position<F32Center, TestFrame, Meter, f32> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.x().value(), 0.5);
+    assert_eq!(back.center_params().offset, 1.25);
 }

@@ -316,6 +316,17 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vecto
     /// [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput).
     /// Product overflow or a non-finite sum return
     /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange).
+    ///
+    /// ```compile_fail
+    /// use affn::cartesian::Vector;
+    /// use affn::DeriveReferenceFrame as ReferenceFrame;
+    /// use qtty::unit::Meter;
+    /// #[derive(Debug, Copy, Clone, ReferenceFrame)]
+    /// struct Lab;
+    /// let a = Vector::<Lab, Meter, i64>::new(1, 2, 3);
+    /// let b = Vector::<Lab, Meter, i64>::new(4, 5, 6);
+    /// let _ = a.try_dot(&b);
+    /// ```
     #[inline]
     pub fn try_dot(
         &self,

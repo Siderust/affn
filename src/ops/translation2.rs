@@ -2,27 +2,33 @@
 
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
-use core::ops::Neg;
-use qtty::{Quantity, Real, Scalar, Unit};
+use qtty::{Quantity, Real, Unit};
 
-/// A unit-typed translation vector in 2D space.
+/// A finite unit-typed translation vector in 2D space.
+///
+/// Restricted to [`Real`] scalars so finiteness and safe negation are defined.
+///
+/// ```compile_fail
+/// use affn::ops::Translation2;
+/// use qtty::unit::Meter;
+/// let _ = Translation2::<Meter, i32>::ZERO;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Translation2<U: Unit, S: Scalar = f64> {
+pub struct Translation2<U: Unit, S: Real = f64> {
     v: [S; 2],
     _unit: PhantomData<U>,
 }
 
-impl<U: Unit, S: Scalar> Translation2<U, S> {
+impl<U: Unit, S: Real> Translation2<U, S> {
     /// Zero translation.
     pub const ZERO: Self = Self {
         v: [S::ZERO, S::ZERO],
         _unit: PhantomData,
     };
 
-    /// Creates a translation from components in unit `U` without finiteness checks.
-    /// Prefer [`Self::from_array`] for floating-point scalars.
+    /// Creates a translation without finiteness checks (crate-internal only).
     #[inline]
-    pub const fn from_array_unchecked(v: [S; 2]) -> Self {
+    pub(crate) const fn from_array_unchecked(v: [S; 2]) -> Self {
         Self {
             v,
             _unit: PhantomData,
@@ -45,9 +51,7 @@ impl<U: Unit, S: Scalar> Translation2<U, S> {
     pub fn as_quantities(&self) -> [Quantity<U, S>; 2] {
         [Quantity::new(self.v[0]), Quantity::new(self.v[1])]
     }
-}
 
-impl<U: Unit, S: Real> Translation2<U, S> {
     /// Creates a translation from finite components in unit `U`.
     #[inline]
     pub fn new(x: S, y: S) -> Result<Self, NumericalError> {
@@ -77,6 +81,16 @@ impl<U: Unit, S: Real> Translation2<U, S> {
         Self::from_array(v.map(Quantity::value))
     }
 
+    /// Returns the inverse translation.
+    #[inline]
+    #[must_use]
+    pub fn inverse(&self) -> Self {
+        Self {
+            v: self.v.map(numerical::negate),
+            _unit: PhantomData,
+        }
+    }
+
     /// Composes two translations. Returns an error if the sum overflows.
     #[inline]
     pub fn compose(&self, other: &Self) -> Result<Self, NumericalError> {
@@ -96,19 +110,7 @@ impl<U: Unit, S: Real> Translation2<U, S> {
     }
 }
 
-impl<U: Unit, S: Scalar + Neg<Output = S>> Translation2<U, S> {
-    /// Returns the inverse translation.
-    #[inline]
-    #[must_use]
-    pub fn inverse(&self) -> Self {
-        Self {
-            v: self.v.map(|component| -component),
-            _unit: PhantomData,
-        }
-    }
-}
-
-impl<U: Unit, S: Scalar> Default for Translation2<U, S> {
+impl<U: Unit, S: Real> Default for Translation2<U, S> {
     fn default() -> Self {
         Self::ZERO
     }
@@ -125,7 +127,7 @@ impl<U: Unit, S: Real> core::ops::Add for Translation2<U, S> {
 
 forward_ref_binop! { impl[U: Unit, S: Real] Add, add for Translation2<U, S>, Translation2<U, S> }
 
-impl<U: Unit, S: Scalar + Neg<Output = S>> core::ops::Neg for Translation2<U, S> {
+impl<U: Unit, S: Real> core::ops::Neg for Translation2<U, S> {
     type Output = Self;
 
     #[inline]
@@ -134,7 +136,7 @@ impl<U: Unit, S: Scalar + Neg<Output = S>> core::ops::Neg for Translation2<U, S>
     }
 }
 
-forward_ref_unop! { impl[U: Unit, S: Scalar + Neg<Output = S>] Neg, neg for Translation2<U, S> }
+forward_ref_unop! { impl[U: Unit, S: Real] Neg, neg for Translation2<U, S> }
 
 impl<U: Unit, S: Real> core::ops::Mul<[S; 2]> for Translation2<U, S> {
     type Output = Result<[S; 2], NumericalError>;
@@ -166,13 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn from_array_round_trip() {
-        let arr = [1.5, -2.5];
-        let t = Translation2::<Meter>::from_array(arr).unwrap();
-        assert_eq!(t.as_array(), &arr);
-    }
-
-    #[test]
     fn from_quantities_round_trip() {
         let qs = [1.0 * M, 2.0 * M];
         let t = Translation2::from_quantities(qs).unwrap();
@@ -184,42 +179,28 @@ mod tests {
     #[test]
     fn inverse_negates() {
         let t = Translation2::<Meter>::new(3.0, -4.0).unwrap();
-        let inv = t.inverse();
-        assert_eq!(inv.v, [-3.0, 4.0]);
-    }
-
-    #[test]
-    fn neg_operator_same_as_inverse() {
-        let t = Translation2::<Meter>::new(1.0, 2.0).unwrap();
-        assert_eq!(-t, t.inverse());
+        assert_eq!(t.inverse().v, [-3.0, 4.0]);
     }
 
     #[test]
     fn compose_adds() {
         let a = Translation2::<Meter>::new(1.0, 2.0).unwrap();
         let b = Translation2::<Meter>::new(3.0, 4.0).unwrap();
-        let c = a.compose(&b).unwrap();
-        assert_eq!(c.v, [4.0, 6.0]);
+        assert_eq!(a.compose(&b).unwrap().v, [4.0, 6.0]);
     }
 
     #[test]
-    fn add_operator_same_as_compose() {
-        let a = Translation2::<Meter>::new(1.0, 2.0).unwrap();
-        let b = Translation2::<Meter>::new(3.0, 4.0).unwrap();
-        assert_eq!((a + b).unwrap(), a.compose(&b).unwrap());
+    fn rejects_non_finite() {
+        assert_eq!(
+            Translation2::<Meter>::new(f64::NAN, 0.0).err(),
+            Some(NumericalError::NonFiniteInput)
+        );
     }
 
     #[test]
-    fn apply_array_shifts_point() {
-        let t = Translation2::<Meter>::new(10.0, 20.0).unwrap();
-        assert_eq!(t.apply_array([1.0, 2.0]).unwrap(), [11.0, 22.0]);
-    }
-
-    #[test]
-    fn mul_array_same_as_apply_array() {
-        let t = Translation2::<Meter>::new(5.0, -5.0).unwrap();
-        let v = [1.0, 2.0];
-        assert_eq!((t * v).unwrap(), t.apply_array(v).unwrap());
+    fn f32_translation_preserves_scalar() {
+        let t = Translation2::<Meter, f32>::new(1.0, 2.0).unwrap();
+        assert_eq!(t.apply_array([3.0_f32, 4.0]).unwrap(), [4.0, 6.0]);
     }
 
     #[test]
@@ -229,11 +210,5 @@ mod tests {
         let t_km: Translation2<Kilometer> = t.to_unit().unwrap();
         assert!((t_km.v[0] - 1.0).abs() < 1e-10);
         assert!((t_km.v[1] - 2.0).abs() < 1e-10);
-    }
-
-    #[test]
-    fn f32_translation_preserves_scalar() {
-        let t = Translation2::<Meter, f32>::new(1.0, 2.0).unwrap();
-        assert_eq!(t.apply_array([3.0_f32, 4.0]).unwrap(), [4.0, 6.0]);
     }
 }

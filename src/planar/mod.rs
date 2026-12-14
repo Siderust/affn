@@ -494,41 +494,42 @@ impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     }
 }
 
-impl<F: ReferenceFrame, U: Unit> Mul<Vector<F, U, f64>> for Rotation2 {
-    type Output = Vector<F, U, f64>;
+impl<F: ReferenceFrame, U: Unit, S: Real> Mul<Vector<F, U, S>> for Rotation2<S> {
+    type Output = Vector<F, U, S>;
 
     #[inline]
-    fn mul(self, rhs: Vector<F, U, f64>) -> Self::Output {
+    fn mul(self, rhs: Vector<F, U, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()]);
         Vector::new(Quantity::new(x), Quantity::new(y))
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Mul, mul for Rotation2, Vector<F, U, f64> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Real] Mul, mul for Rotation2<S>, Vector<F, U, S> }
 
-impl<F: ReferenceFrame> Mul<Direction<F, f64>> for Rotation2 {
-    type Output = Direction<F, f64>;
+impl<F: ReferenceFrame, S: Real> Mul<Direction<F, S>> for Rotation2<S> {
+    type Output = Direction<F, S>;
 
     #[inline]
-    fn mul(self, rhs: Direction<F, f64>) -> Self::Output {
+    fn mul(self, rhs: Direction<F, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x(), rhs.y()]);
         Direction::from_unit_components([x, y])
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame] Mul, mul for Rotation2, Direction<F, f64> }
+forward_ref_binop! { impl[F: ReferenceFrame, S: Real] Mul, mul for Rotation2<S>, Direction<F, S> }
 
-impl<C, F, U> Mul<Position<C, F, U, f64>> for Rotation2
+impl<C, F, U, S> Mul<Position<C, F, U, S>> for Rotation2<S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U, f64>;
+    type Output = Position<C, F, U, S>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U, f64>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F, U, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()]);
         Position::new_with_params(
             rhs.center_params.clone(),
@@ -539,26 +540,28 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Mul, mul for Rotation2, Position<C, F, U, f64>
+    impl[C, F, U, S] Mul, mul for Rotation2<S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
         C::Params: Copy,
     )
 }
 
-impl<C, F, U> Mul<Position<C, F, U, f64>> for Translation2<U>
+impl<C, F, U, S> Mul<Position<C, F, U, S>> for Translation2<U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
     C::Params: Clone,
 {
-    type Output = Result<Position<C, F, U, f64>, crate::NumericalError>;
+    type Output = Result<Position<C, F, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U, f64>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F, U, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()])?;
         Ok(Position::new_with_params(
             rhs.center_params.clone(),
@@ -569,26 +572,28 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Mul, mul for Translation2<U>, Position<C, F, U, f64>
+    impl[C, F, U, S] Mul, mul for Translation2<U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
         C::Params: Copy,
     )
 }
 
-impl<C, F, U> Mul<Position<C, F, U, f64>> for Isometry2<U>
+impl<C, F, U, S> Mul<Position<C, F, U, S>> for Isometry2<U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
     C::Params: Clone,
 {
-    type Output = Result<Position<C, F, U, f64>, crate::NumericalError>;
+    type Output = Result<Position<C, F, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U, f64>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F, U, S>) -> Self::Output {
         let [x, y] = self.apply_point([rhs.x().value(), rhs.y().value()])?;
         Ok(Position::new_with_params(
             rhs.center_params.clone(),
@@ -599,11 +604,12 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Mul, mul for Isometry2<U>, Position<C, F, U, f64>
+    impl[C, F, U, S] Mul, mul for Isometry2<U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
         C::Params: Copy,
     )
 }

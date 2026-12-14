@@ -18,8 +18,9 @@ qtty scalar `S` that defaults to `f64`:
 | Cartesian direction | `Direction<F, S = f64>` with `S: Real` |
 | Planar position / vector / direction | trailing `S` with the same defaults |
 | `Rotation2` / `Rotation3` | `Rotation2<S = f64>`, `Rotation3<S = f64>` with `S: Real` |
-| `Translation2` / `Translation3` | trailing `S: Scalar = f64` (finiteness checks require `Real`) |
-| `Isometry2` / `Isometry3` | trailing `S` matching the rotation/translation scalar |
+| `Translation2` / `Translation3` | trailing `S: Real = f64` (finite invariant; Exact excluded) |
+| `Isometry2` / `Isometry3` | trailing `S: Real` matching the rotation/translation scalar |
+| `FrameTransform` / `CenterTransform` / `RigidTransform` / `BasisChange` | trailing `S: Real = f64` |
 
 Existing call sites that omit `S` keep the historical `f64` spelling.
 
@@ -78,16 +79,22 @@ them. Representation changes never silently promote to `f64`.
 With the `serde` feature, Cartesian `Vector`, `Position` and `Direction` are
 scalar-generic:
 
-- Wire format for default `f64` consumers is unchanged (struct with `xyz`,
-  optional `center_params`).
+- Default `f64` wire format is a struct with field `xyz` (array of three
+  numbers) and, when `C::Params` is not `()`, field `center_params`.
 - Integers and other `Serialize` scalars round-trip without conversion through
   `f64`.
 - `Direction` deserialization validates unit length with a scalar-appropriate
-  tolerance and rejects non-finite components.
+  tolerance (`max(1e-10, 16 ε)`) and rejects non-finite components.
 - Spherical / ellipsoidal Serde remains on the `f64` coordinate surface that
   those representations still use.
-- Rational serde depends on qtty's `scalar-rational` + `serde` feature
-  forwarding; affn does not add a second encoding.
+- **Rational Serde is blocked upstream** for ordinary consumers: qtty-core
+  0.9.0 enables `num-rational` behind `scalar-rational` but does not forward
+  `num-rational/serde` when qtty's `serde` feature is on
+  ([qtty#81](https://github.com/Siderust/qtty/issues/81)). Enabling
+  `num-rational` with `features = ["serde"]` in the *consumer* crate can make
+  round-trips work via feature unification; that is not part of affn's
+  supported surface and is not treated as proof of qtty forwarding. Affn does
+  not add a mandatory rational dependency or a second encoding.
 
 ## Intentional restrictions
 
@@ -103,15 +110,29 @@ scalar-generic:
     `Transcendental` scalars on quantities, but feeding them through
     `canonicalize_*` still requires the `f64` helpers.
   Affn therefore keeps the curvilinear public API on `f64` rather than offering
-  a half-generic surface that cannot canonicalize. Upstream need: generalize
-  `impl Quantity<U, S: Real>` angle wrap helpers and `AngularUnit` turn
-  constants beyond `f64` (propose against qtty; minimal repro:
-  `Quantity::<Degree, f32>::new(370.0).normalize()`).
+  a half-generic surface that cannot canonicalize. Upstream:
+  [qtty#83](https://github.com/Siderust/qtty/issues/83)
+  (`Quantity::<Degree, f32>::new(370.0).normalize()`).
+- **Checked Exact arithmetic** for `try_add` / `try_sub` / `try_neg` is absent
+  in qtty 0.9.0 ([qtty#82](https://github.com/Siderust/qtty/issues/82)); affn
+  therefore keeps fallible accumulation (`try_dot`) and finite translations on
+  `Real` only.
 - **Interpolation abscissae** that need total ordering remain on the
   established `f64` / `Quantity<U>` surface.
 - qtty's `Scalar` trait is sealed. Supported families today are `f32`,
   `f64`, signed integers, `u32`, and optional `Rational32` / `Rational64`
   behind `scalar-rational`.
+
+## Numerical tolerances
+
+Geometric predicates that historically used fixed `f64` thresholds (for
+example `1e-7` on rotation acceptance and `1e-10` on direction unit checks)
+are evaluated through `numerical::tolerance(f64_threshold, ulps)`, which takes
+the larger of the historical threshold and `ulps · ε(S)`. Restoration of
+near-orthonormal matrices and direction renormalization use a few tens of
+units in the last place of the active scalar. Documentation that quotes a
+literal such as `1e-12` refers to the default `f64` surface unless a scalar
+parameter is stated.
 
 ## Feature flags
 
