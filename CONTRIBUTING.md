@@ -2,7 +2,7 @@
 
 Use English [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commits and PR titles. Fill in the organization PR template with the motivation, validation evidence, and any breaking changes or migration steps.
 
-Initialize the pinned DevOps submodule with `git submodule update --init --recursive`. Follow the [shared release guide](https://github.com/Siderust/DevOps/blob/bb80c9121dfe8e4a0eda571a1963435b0cebdd2b/README.md#local-development-and-releases) to install Commitizen, rehearse a release, and recover a partial publication. Use Rust and Cargo 1.99.0 for release preparation.
+Initialize the pinned DevOps submodule with `git submodule update --init --recursive`. Follow the [shared release guide](https://github.com/Siderust/DevOps/blob/6ddee29aa41cb47074868feb06c815bde622e97c/README.md#local-development-and-releases) to install Commitizen, rehearse a release, and recover a partial publication. Use Rust and Cargo 1.99.0 for release preparation.
 
 Commitizen stores the release version in `.cz.toml` and updates the root crate version in `Cargo.toml`. Its version-file configuration updates `affn-derive` and the internal dependency requirement, and the shared DevOps hook synchronizes the lockfile. Cargo uses the root workspace lockfile even when invoked with the derive manifest. Both crates share a version starting with the first release prepared with this workflow.
 
