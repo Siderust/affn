@@ -24,7 +24,7 @@ astro = ["qtty/astro"]
 
 [dependencies]
 affn-derive = { version = "0.12.2", path = "affn-derive" }
-qtty = { version = "0.8", default-features = false, features = ["cross-unit-ops"] }
+qtty = { version = "0.9", default-features = false, features = ["cross-unit-ops"] }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
 
 [dev-dependencies]

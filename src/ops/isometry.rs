@@ -4,7 +4,7 @@ use super::{Rotation3, Translation3};
 use crate::cartesian::xyz::XYZ;
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
-use qtty::units::Meter;
+use qtty::unit::Meter;
 use qtty::Unit;
 
 /// A rigid body transformation combining rotation and translation.
@@ -184,7 +184,7 @@ mod tests {
     use crate::cartesian::xyz::XYZ;
     use core::f64::consts::FRAC_PI_2;
     use qtty::angular::Radians;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     const EPSILON: f64 = 1e-12;
 

@@ -15,8 +15,8 @@ use affn::frames::EclipticMeanJ2000;
 use affn::frames::{ReferenceFrame, SphericalNaming};
 use affn::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
 #[cfg(feature = "astro")]
-use qtty::units::AstronomicalUnit;
-use qtty::units::{Kilometer, Meter, Second};
+use qtty::unit::AstronomicalUnit;
+use qtty::unit::{Kilometer, Meter, Second};
 #[cfg(feature = "astro")]
 use qtty::AU;
 use qtty::{Per, DEG, KM, M};
@@ -435,7 +435,7 @@ fn test_oriented_conic_serde_roundtrip() {
 fn test_ellipsoidal_position_serde_roundtrip() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
     use qtty::angular::Degrees;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let pos = EllipsoidalPosition::<TestCenter, TestFrame, Meter>::new(
         Degrees::new(10.5),
@@ -457,7 +457,7 @@ fn test_ellipsoidal_position_serde_roundtrip() {
 fn test_ellipsoidal_position_serde_with_center_params() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
     use qtty::angular::Degrees;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let params = CenterParams {
         x: 1.0,
@@ -486,7 +486,7 @@ fn test_ellipsoidal_position_serde_with_center_params() {
 #[test]
 fn test_ellipsoidal_position_serde_missing_field_error() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let bad_json = r#"{"lon_deg": 10.0, "lat_deg": 20.0}"#;
     let result =
@@ -497,7 +497,7 @@ fn test_ellipsoidal_position_serde_missing_field_error() {
 #[test]
 fn test_ellipsoidal_position_serde_duplicate_field_error() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let bad_json = r#"{"lon_deg": 10.0, "lon_deg": 11.0, "lat_deg": 20.0, "height": 0.0}"#;
     let result =
@@ -508,7 +508,7 @@ fn test_ellipsoidal_position_serde_duplicate_field_error() {
 #[test]
 fn test_ellipsoidal_position_serde_unknown_field_ignored() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let json_with_extra =
         r#"{"lon_deg": 5.0, "lat_deg": 10.0, "height": 100.0, "unknown": "ignored"}"#;

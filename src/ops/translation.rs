@@ -3,13 +3,13 @@
 use crate::cartesian::xyz::XYZ;
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
-use qtty::units::Meter;
+use qtty::unit::Meter;
 use qtty::{Quantity, Unit};
 
 /// A finite unit-typed translation in 3D space.
 ///
 /// ```compile_fail
-/// use affn::{ops::Translation3, qtty::units::Meter};
+/// use affn::{ops::Translation3, qtty::unit::Meter};
 /// let mut translation = Translation3::<Meter>::ZERO;
 /// translation.v[0] = f64::NAN;
 /// ```
@@ -138,7 +138,9 @@ impl<U: Unit> Translation3<U> {
     ///
     /// The stored magnitudes are scaled by the appropriate conversion factor.
     #[inline]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Result<Translation3<U2>, NumericalError> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Translation3<U2>, NumericalError> {
         Translation3::from_result(super::convert_offset::<U, U2, 3>(self.v)?)
     }
 }
@@ -152,7 +154,7 @@ impl Translation3 {
     /// # Example
     /// ```
     /// use affn::ops::Translation3;
-    /// use qtty::units::Meter;
+    /// use qtty::unit::Meter;
     /// use qtty::Quantity;
     ///
     /// let t = Translation3::from_quantities([
@@ -234,7 +236,7 @@ mod tests {
         );
     }
 
-    use qtty::units::{Kilometer, Meter};
+    use qtty::unit::{Kilometer, Meter};
 
     #[test]
     fn test_translation_zero() {

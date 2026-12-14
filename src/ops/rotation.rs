@@ -346,7 +346,7 @@ impl Rotation3 {
     ///
     /// ```compile_fail
     /// use affn::{frames::ReferenceFrame, cartesian::Vector, Rotation3};
-    /// use qtty::units::Meter;
+    /// use qtty::unit::Meter;
     /// #[derive(Debug, Copy, Clone)]
     /// struct Source;
     /// impl ReferenceFrame for Source { fn frame_name() -> &'static str { "source" } }
@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn test_rotation_mul_quantity_array() {
-        use qtty::units::Meter;
+        use qtty::unit::Meter;
         use qtty::Quantity;
         let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let v = [
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn test_rotation_mul_xyz_quantity() {
-        use qtty::units::Meter;
+        use qtty::unit::Meter;
         use qtty::Quantity;
         let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let xyz: XYZ<Quantity<Meter>> = XYZ::new(
@@ -813,7 +813,7 @@ mod tests {
 
     #[test]
     fn test_rotation_mul_quantity_preserves_unit() {
-        use qtty::units::Kilometer;
+        use qtty::unit::Kilometer;
         use qtty::Quantity;
         let r = Rotation3::rz(Radians::new(FRAC_PI_2)).unwrap();
         let v = [
@@ -829,7 +829,7 @@ mod tests {
 
     #[test]
     fn test_rotation_mul_quantity_roundtrip() {
-        use qtty::units::Meter;
+        use qtty::unit::Meter;
         use qtty::Quantity;
         let r = Rotation3::rz(Radians::new(0.7)).unwrap();
         let r_inv = r.inverse();
@@ -978,7 +978,7 @@ mod tests {
             DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame,
         };
 
-        use qtty::units::{Kilometer, Meter};
+        use qtty::unit::{Kilometer, Meter};
 
         #[allow(unused_imports)]
         use qtty::angular::{Degrees, Radians};

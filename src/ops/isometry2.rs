@@ -132,7 +132,7 @@ mod tests {
     use super::*;
     use core::f64::consts::FRAC_PI_2;
     use qtty::angular::Radians;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     fn approx_eq(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-12

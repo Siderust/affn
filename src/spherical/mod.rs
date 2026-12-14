@@ -116,7 +116,7 @@ pub(crate) fn angular_separation_impl(
     azimuth2: qtty::angular::Degrees,
 ) -> qtty::angular::Degrees {
     use qtty::angular::Radians;
-    use qtty::units::{Degree, Radian};
+    use qtty::unit::{Degree, Radian};
 
     let az1 = azimuth1.to::<Radian>();
     let po1 = polar1.to::<Radian>();

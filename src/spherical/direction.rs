@@ -31,7 +31,7 @@
 //! ```rust
 //! use affn::spherical::Direction;
 //! use affn::frames::ReferenceFrame;
-//! use qtty::units::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
+//! use qtty::unit::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
 //!
 //! #[derive(Debug, Copy, Clone)]
 //! struct WorldFrame;
@@ -157,7 +157,7 @@ impl<F: ReferenceFrame> Direction<F> {
     /// use affn::spherical::Direction;
     /// use affn::frames::ReferenceFrame;
     /// use affn::centers::ReferenceCenter;
-    /// use qtty::units::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
+    /// use qtty::unit::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct WorldFrame;
@@ -249,7 +249,7 @@ impl<F: ReferenceFrame> Direction<F> {
     ///
     /// ```rust
     /// use affn::{prelude::*, spherical::Direction};
-    /// use affn::qtty::{angular::Radians, units::Radian, DEG};
+    /// use affn::qtty::{angular::Radians, unit::Radian, DEG};
     ///
     /// #[derive(Debug, Copy, Clone, ReferenceFrame)]
     /// struct World;
@@ -328,7 +328,7 @@ impl<F: ReferenceFrame> Direction<F> {
     where
         F: ReferenceFrame,
     {
-        use qtty::units::Radian;
+        use qtty::unit::Radian;
 
         let polar_rad = self.polar.to::<Radian>();
         let azimuth_rad = self.azimuth.to::<Radian>();
@@ -377,7 +377,7 @@ mod tests {
     use qtty::angular::{Degrees, Radians};
     #[allow(unused_imports)]
     use qtty::length::{Kilometers, Meters};
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::Quantity;
     use qtty::{DEG, M};
     // Define test-specific frame and center
@@ -480,7 +480,7 @@ mod tests {
         expected: Degrees,
         tolerance: Radians,
     ) {
-        use qtty::units::Radian;
+        use qtty::unit::Radian;
         let angle = a.position_angle_to(&b).expect("defined bearing");
         assert!(angle >= Radians::new(0.0));
         assert!(angle < Radians::new(core::f64::consts::TAU));

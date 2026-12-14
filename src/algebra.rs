@@ -2,7 +2,7 @@
 //!
 //! ```compile_fail
 //! use affn::algebra::{Point2, Vector3};
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //! let point = Point2::<(), Meter>::new(1.0, 2.0);
 //! let offset = Vector3::<(), Meter>::new(3.0, 4.0, 5.0);
 //! let _ = point + offset;
@@ -12,7 +12,7 @@
 //!
 //! ```compile_fail
 //! use affn::algebra::Point2;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //! let point = Point2::<(), Meter, u32>::from_values([0, 1]);
 //! let _ = point - point;
 //! ```
@@ -20,7 +20,7 @@
 //!
 //! ```compile_fail
 //! use affn::algebra::Point2;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //! let point = Point2::<(), Meter>::new(1.0, 2.0);
 //! let _ = point + point;
 //! ```
@@ -33,7 +33,7 @@
 //!
 //! ```compile_fail
 //! use affn::algebra::{Point1, Space};
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! #[derive(Debug, Copy, Clone)]
 //! struct Line;
@@ -48,7 +48,8 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::{Add, Neg, Sub};
 
-use qtty::{Quantity, Real, Scalar, Unit, UnitMul};
+use qtty::unit::UnitMul;
+use qtty::{Quantity, Real, Scalar, Unit};
 
 /// Marker trait for an affine space or coordinate axis.
 ///
@@ -184,7 +185,7 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
     /// Converts this vector to another unit of the same dimension.
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Vector<Sp, U2, N, S>
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(self) -> Vector<Sp, U2, N, S>
     where
         S: Real,
     {
@@ -241,7 +242,7 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Point<Sp, U, N, S> {
     /// Converts this point to another unit of the same dimension.
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> Point<Sp, U2, N, S>
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(self) -> Point<Sp, U2, N, S>
     where
         S: Real,
     {
@@ -564,7 +565,7 @@ impl<U: Unit> SplitQuantity<U> {
     /// Converts to another unit of the same dimension.
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(self) -> SplitQuantity<U2> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(self) -> SplitQuantity<U2> {
         SplitQuantity::new(self.hi.to::<U2>(), self.lo.to::<U2>())
     }
 
@@ -831,7 +832,7 @@ impl<From: Space, To: Space, U: Unit> AffineMap1<From, To, U> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qtty::units::{Kilometer, Meter, Second};
+    use qtty::unit::{Kilometer, Meter, Second};
     use qtty::Quantity;
 
     #[derive(Debug, Copy, Clone)]

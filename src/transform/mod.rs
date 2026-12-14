@@ -61,7 +61,7 @@
 //! use affn::prelude::*;
 //! use affn::transform::Transform;
 //! use qtty::angular::Radians;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //! use core::f64::consts::FRAC_PI_2;
 //!
 //! #[derive(Debug, Copy, Clone, ReferenceFrame)]
@@ -100,7 +100,7 @@
 //! use affn::ops::Rotation3;
 //! use affn::prelude::*;
 //! use affn::transform::Transform;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! #[derive(Debug, Copy, Clone, ReferenceFrame)]
 //! struct FrameA;
@@ -144,7 +144,7 @@
 //! use affn::ops::Translation3;
 //! use affn::prelude::*;
 //! use affn::transform::Transform;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! #[derive(Debug, Copy, Clone, ReferenceFrame)]
 //! struct F1;
@@ -166,7 +166,7 @@
 //! use affn::ops::Translation3;
 //! use affn::prelude::*;
 //! use affn::transform::Transform;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! #[derive(Debug, Copy, Clone, ReferenceFrame)]
 //! struct F;
@@ -788,7 +788,7 @@ mod tests {
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use core::f64::consts::FRAC_PI_2;
     use qtty::angular::Radians;
-    use qtty::units::{Kilometer, Meter};
+    use qtty::unit::{Kilometer, Meter};
 
     const EPSILON: f64 = 1e-12;
 

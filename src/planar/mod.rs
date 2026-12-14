@@ -7,7 +7,7 @@
 //! ```compile_fail
 //! use affn::planar::Position;
 //! use affn::prelude::*;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! #[derive(Debug, Copy, Clone, ReferenceFrame)]
 //! struct Frame;
@@ -124,7 +124,7 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Vector<F, U2> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(&self) -> Vector<F, U2> {
         Vector {
             xy: self.xy.to_unit(),
         }
@@ -541,7 +541,7 @@ mod tests {
     use super::*;
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use qtty::angular::Radians;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::Quantity;
 
     #[derive(Debug, Copy, Clone, ReferenceFrame)]
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn vector_from_components() {
-        use qtty::units::Meter;
+        use qtty::unit::Meter;
         let qs = [Quantity::<Meter>::new(5.0), Quantity::<Meter>::new(-3.0)];
         let v = Vector::<TestFrame, Meter>::from_components(qs);
         assert_eq!(v.components()[0], Quantity::<Meter>::new(5.0));
@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn vector_to_unit() {
-        use qtty::units::Kilometer;
+        use qtty::unit::Kilometer;
         let v = Vector::<TestFrame, Meter>::new(1000.0, 2000.0);
         let vkm: Vector<TestFrame, Kilometer> = v.to_unit();
         assert!((vkm.x().value() - 1.0).abs() < 1e-10);
@@ -666,7 +666,7 @@ mod tests {
 
     #[test]
     fn position_to_unit() {
-        use qtty::units::Kilometer;
+        use qtty::unit::Kilometer;
         let p = Position::<TestCenter, TestFrame, Meter>::new(1000.0, 2000.0);
         let pkm: Position<TestCenter, TestFrame, Kilometer> = p.to_unit();
         assert!((pkm.x().value() - 1.0).abs() < 1e-10);

@@ -58,7 +58,7 @@ use qtty::length::LengthUnit;
 use qtty::{Quantity, Unit};
 
 /// Converts a finite offset and rejects overflow or underflow to zero.
-fn convert_offset<U: Unit, V: Unit<Dim = U::Dim>, const N: usize>(
+fn convert_offset<U: Unit, V: Unit<Dim = U::Dim, Kind = U::Kind>, const N: usize>(
     source: [f64; N],
 ) -> Result<[f64; N], crate::NumericalError> {
     let values =

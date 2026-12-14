@@ -89,7 +89,9 @@ impl<U: Unit> Translation2<U> {
     }
 
     #[inline]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Result<Translation2<U2>, NumericalError> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Translation2<U2>, NumericalError> {
         Translation2::from_result(super::convert_offset::<U, U2, 2>(self.v)?)
     }
 }
@@ -136,7 +138,7 @@ forward_ref_binop! { impl[U: Unit] Mul, mul for Translation2<U>, [f64; 2] }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::M;
 
     #[test]
@@ -210,7 +212,7 @@ mod tests {
 
     #[test]
     fn to_unit_converts() {
-        use qtty::units::Kilometer;
+        use qtty::unit::Kilometer;
         let t = Translation2::<Meter>::new(1000.0, 2000.0).unwrap();
         let t_km: Translation2<Kilometer> = t.to_unit().unwrap();
         assert!((t_km.v[0] - 1.0).abs() < 1e-10);

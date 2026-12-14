@@ -3,7 +3,7 @@
 use affn::cartesian::{Displacement, Position};
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{Quantity, M};
 
 #[derive(Debug, Copy, Clone)]

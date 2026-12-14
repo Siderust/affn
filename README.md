@@ -23,7 +23,7 @@ The goal is to make invalid operations (like adding two positions) fail at compi
 `affn` uses [`qtty`](https://crates.io/crates/qtty) types in its public API. The crate re-exports that dependency as `affn::qtty` so consumers can construct compatible quantities without adding a separate direct `qtty` dependency:
 
 ```rust
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{Quantity, M};
 ```
 
@@ -77,7 +77,7 @@ Define a center + frame and do basic affine algebra:
 use affn::cartesian::{Displacement, Position};
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 
 #[derive(Debug, Copy, Clone)]
 struct World;
@@ -189,7 +189,7 @@ use affn::cartesian::Position;
 use affn::ops::Rotation3;
 use affn::transform::FrameTransform;
 use affn::prelude::*;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{DEG, M};
 
 #[derive(Debug, Copy, Clone, ReferenceFrame)]
@@ -257,7 +257,7 @@ use affn::cartesian::Position as CPos;
 use affn::spherical::Position as SPos;
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 
 #[derive(Debug, Copy, Clone)]
 struct Frame;
@@ -289,7 +289,7 @@ Example:
 ```rust
 use affn::centers::ReferenceCenter;
 use affn::ellipsoidal::Position;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{DEG, M};
 
 #[derive(Debug, Copy, Clone)]

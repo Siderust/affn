@@ -26,7 +26,7 @@
 //! ```rust
 //! use affn::cartesian::{Vector, Displacement, Velocity};
 //! use affn::frames::ReferenceFrame;
-//! use qtty::units::{Meter, Second};
+//! use qtty::unit::{Meter, Second};
 //! use qtty::Per;
 //!
 //! // Define a custom frame (astronomy frames are defined in downstream crates)
@@ -51,7 +51,8 @@ use super::xyz::XYZ;
 use crate::frames::ReferenceFrame;
 use qtty::dimensionless::Ratio;
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Unit, UnitDiv, UnitMul};
+use qtty::unit::{UnitDiv, UnitMul};
+use qtty::{Quantity, Unit};
 
 use core::marker::PhantomData;
 use core::ops::{Add, Div, Mul, Neg, Sub};
@@ -156,7 +157,7 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// The frame is preserved and each component is converted independently
     /// via `qtty::Quantity::to`.
     #[inline]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Vector<F, U2> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(&self) -> Vector<F, U2> {
         Vector::from_xyz(XYZ::from_array(crate::components::to_unit(
             *self.as_array(),
         )))
@@ -267,7 +268,7 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     /// ```rust
     /// use affn::cartesian::Displacement;
     /// use affn::frames::ReferenceFrame;
-    /// use qtty::units::Meter;
+    /// use qtty::unit::Meter;
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct MyFrame;
@@ -436,7 +437,7 @@ mod tests {
     use super::*;
     // Import the derive
     use crate::DeriveReferenceFrame as ReferenceFrame;
-    use qtty::units::{Kilometer, Meter, Second};
+    use qtty::unit::{Kilometer, Meter, Second};
     use qtty::{Per, Quantity};
 
     // Define a test frame using the macro

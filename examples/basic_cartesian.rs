@@ -1,7 +1,7 @@
 use affn::cartesian::{line_of_sight, Displacement, Position};
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 #[derive(Debug, Copy, Clone)]
 struct World;
 impl ReferenceFrame for World {

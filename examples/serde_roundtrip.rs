@@ -11,7 +11,7 @@ fn main() {
     use affn::cartesian::{Direction as CartesianDirection, Position as CartesianPosition, Vector};
     use affn::centers::ReferenceCenter;
     use affn::frames::{ReferenceFrame, SphericalNaming};
-    use affn::qtty::units::{Kilometer, Meter};
+    use affn::qtty::unit::{Kilometer, Meter};
     use affn::qtty::{DEG, M};
     use affn::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
     #[derive(Debug, Copy, Clone, PartialEq)]

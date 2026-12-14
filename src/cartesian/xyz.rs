@@ -237,7 +237,8 @@ forward_ref_binop! { impl Mul, mul for f64, XYZ<f64> }
 // Quantity-aware operations
 // =============================================================================
 
-use qtty::{Quantity, Unit, UnitMul};
+use qtty::unit::UnitMul;
+use qtty::{Quantity, Unit};
 
 impl<U: Unit> XYZ<Quantity<U>> {
     /// The zero vector for this unit type.
@@ -327,7 +328,7 @@ impl_quantity_fmt_triplet! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::{Quantity, M};
 
     #[test]

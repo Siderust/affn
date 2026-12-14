@@ -34,7 +34,7 @@
 //! use affn::cartesian::{Position, Displacement};
 //! use affn::centers::ReferenceCenter;
 //! use affn::frames::ReferenceFrame;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! // Define custom center and frame (astronomy types are in downstream crates)
 //! #[derive(Debug, Copy, Clone)]
@@ -216,7 +216,7 @@ where
     /// use affn::cartesian::Position;
     /// use affn::frames::ReferenceFrame;
     /// use affn::centers::ReferenceCenter;
-    /// use qtty::units::Meter;
+    /// use qtty::unit::Meter;
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct WorldFrame;
@@ -593,7 +593,7 @@ mod tests {
     use qtty::angular::{Degrees, Radians};
     #[allow(unused_imports)]
     use qtty::length::{Kilometers, Meters};
-    use qtty::units::{Kilometer, Meter};
+    use qtty::unit::{Kilometer, Meter};
     use qtty::M;
     // Define test-specific frame and center
     #[derive(Debug, Copy, Clone, ReferenceFrame)]

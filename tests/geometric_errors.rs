@@ -3,7 +3,7 @@ use affn::ellipsoid::{Ellipsoid, HasEllipsoid, Wgs84};
 use affn::ellipsoidal::{self, GeodeticError};
 use affn::ops::{Rotation2, Rotation3};
 use affn::{planar, DeriveReferenceCenter, DeriveReferenceFrame, NumericalError};
-use qtty::{angular::Radians, units::Meter};
+use qtty::{angular::Radians, unit::Meter};
 
 #[derive(Debug, Copy, Clone, PartialEq, DeriveReferenceFrame)]
 struct Frame;
@@ -278,7 +278,7 @@ fn rigid_maps_check_center_identity_and_translate_only_points() {
 #[test]
 fn translation_components_and_arithmetic_are_checked_in_both_dimensions() {
     use affn::ops::{Isometry2, Isometry3, Translation2, Translation3};
-    use qtty::units::Kilometer;
+    use qtty::unit::Kilometer;
 
     for nonfinite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for axis in 0..3 {
@@ -378,7 +378,7 @@ fn bound_application_reports_context_and_numerical_failures_separately() {
 #[test]
 fn directions_share_radial_position_semantics_and_keep_signed_scaling() {
     use affn::spherical;
-    use qtty::{units::Kilometer, Quantity, KM};
+    use qtty::{unit::Kilometer, Quantity, KM};
 
     let cartesian = cartesian::Direction::<Frame>::new(1.0, 1.0, 0.0).unwrap();
     let spherical: spherical::Direction<Frame> = cartesian.to_spherical();

@@ -5,7 +5,8 @@ use crate::cartesian::{Position, Vector};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Unit, UnitDiv, UnitMul};
+use qtty::unit::{UnitDiv, UnitMul};
+use qtty::{Quantity, Unit};
 
 /// Basis coefficients for one cubic Hermite segment.
 #[derive(Debug, Clone, Copy)]

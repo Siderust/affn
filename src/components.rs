@@ -31,7 +31,7 @@ pub(crate) fn scale<S: Copy, T: Mul<S>, const N: usize>(
 }
 
 #[inline]
-pub(crate) fn to_unit<U: Unit, V: Unit<Dim = U::Dim>, S: Real, const N: usize>(
+pub(crate) fn to_unit<U: Unit, V: Unit<Dim = U::Dim, Kind = U::Kind>, S: Real, const N: usize>(
     values: [Quantity<U, S>; N],
 ) -> [Quantity<V, S>; N] {
     values.map(Quantity::to::<V>)
