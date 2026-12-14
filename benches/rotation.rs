@@ -208,7 +208,7 @@ fn bench_typed_rotation(c: &mut Criterion) {
     use affn::cartesian::{Direction, Position, Vector};
     use affn::transform::{BasisChange, FrameTransform};
     use affn::{DeriveReferenceCenter, DeriveReferenceFrame};
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
     struct From;
@@ -250,7 +250,7 @@ fn bench_checked_geometry(c: &mut Criterion) {
     use affn::ops::{Isometry3, Translation3};
     use affn::transform::{BasisChange, RigidTransform};
     use affn::{DeriveReferenceCenter, DeriveReferenceFrame};
-    use qtty::{units::Meter, M};
+    use qtty::{unit::Meter, M};
 
     #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
     struct From;

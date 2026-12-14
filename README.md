@@ -23,7 +23,7 @@ The goal is to make invalid operations (like adding two positions) fail at compi
 `affn` uses [`qtty`](https://crates.io/crates/qtty) types in its public API. The crate re-exports that dependency as `affn::qtty` so consumers can construct compatible quantities without adding a separate direct `qtty` dependency:
 
 ```rust
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{Quantity, M};
 ```
 
@@ -38,6 +38,9 @@ Prefer `affn::qtty` when exchanging values with `affn` APIs. Re-exporting does *
 | default (`std`) | Full API, including interpolation and `std::error::Error` |
 | `alloc` only | Heap-backed interpolation + `serde`; no `std` |
 | neither | Pure `core` geometry (no heap) |
+| `scalar-rational` | Exact `Rational32` / `Rational64` scalars via qtty |
+| `serde` | Serde support (implies `alloc`) |
+| `astro` | Optional astronomical frame catalogue |
 
 Choose the command for your target:
 
@@ -50,6 +53,9 @@ cargo add affn --no-default-features --features alloc
 
 # pure no_std (core only)
 cargo add affn --no-default-features
+
+# rational scalars
+cargo add affn --features scalar-rational
 ```
 
 The optional `serde` feature implies `alloc`.
@@ -77,7 +83,7 @@ Define a center + frame and do basic affine algebra:
 use affn::cartesian::{Displacement, Position};
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 
 #[derive(Debug, Copy, Clone)]
 struct World;
@@ -104,11 +110,46 @@ let c = a + d;
 assert!((c.y().value() - 4.0).abs() < 1e-12);
 ```
 
+## Scalar representations
+
+Affine algebra, Cartesian geometry and planar geometry accept a trailing qtty
+scalar parameter that defaults to `f64`. Storage and affine `+`/`-` work for
+every qtty [`Scalar`](https://docs.rs/qtty); magnitude and normalization require
+[`Real`](https://docs.rs/qtty); trigonometric constructions require
+[`Transcendental`](https://docs.rs/qtty). Exact scalars use `try_to_unit` for
+unit conversion. See [doc/scalar-algebra.md](doc/scalar-algebra.md) for the
+capability matrix, error contracts and migration notes.
+
+```rust
+use affn::cartesian::{Displacement, Position};
+use affn::qtty::unit::Meter;
+use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
+
+#[derive(Debug, Copy, Clone, ReferenceFrame)]
+struct World;
+#[derive(Debug, Copy, Clone, ReferenceCenter)]
+struct Origin;
+
+let _p = Position::<Origin, World, Meter, f32>::new(1.0, 2.0, 3.0);
+let _d = Displacement::<World, Meter, i64>::new(1, -2, 0);
+```
+
+Examples:
+
+- `examples/01_basic_cartesian.rs` — default `f64`
+- `examples/06_scalar_f32_geometry.rs` — compact `f32` storage
+- `examples/07_scalar_integer_cartesian.rs` — integer grids and exact conversions
+- `examples/08_scalar_rational_affine.rs` — rational arithmetic (`scalar-rational`)
+- `examples/09_scalar_fallible_units.rs` — `try_to_unit` contracts
+- `examples/10_scalar_capability_bounds.rs` — generic helpers bounded by capability
+- `examples/11_scalar_no_std_core.rs` — core-only public API shape
+- `examples/12_scalar_f32_transform.rs` — typed `f32` frame/center transforms
+
 ## Core Concepts
 
-- `Position<C, F, U>`: an affine point (depends on both center and frame)
-- `Direction<F>`: a unit vector (frame-only, translation-invariant)
-- `Vector<F, U>` / `Displacement<F, U>` / `Velocity<F, U>`: free vectors (frame-only)
+- `Position<C, F, U, S = f64>`: an affine point (depends on both center and frame)
+- `Direction<F, S = f64>`: a unit vector (frame-only, translation-invariant; `S: Real`)
+- `Vector<F, U, S = f64>` / `Displacement` / `Velocity`: free vectors (frame-only)
 - `EllipsoidalPosition<C, F, U>`: geodetic longitude/latitude/height on an ellipsoid-aware frame
 - `PeriapsisParam<U>` / `SemiMajorAxisParam<U>`: conic shapes classified by eccentricity
 - `OrientedConic<S, F>`: oriented conic section generic over shape and reference frame
@@ -163,9 +204,9 @@ assert_eq!(sma.kind(), ConicKind::Elliptic);
 assert_eq!(sma.orientation(), conic.orientation());
 ```
 
-For a fuller walkthrough, see the `conic_showcase` example:
+For a fuller walkthrough, see the `04_conic_showcase` example:
 
-- `cargo run --example conic_showcase`
+- `cargo run --example 04_conic_showcase`
 
 ## Feature Flags
 
@@ -189,7 +230,7 @@ use affn::cartesian::Position;
 use affn::ops::Rotation3;
 use affn::transform::FrameTransform;
 use affn::prelude::*;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{DEG, M};
 
 #[derive(Debug, Copy, Clone, ReferenceFrame)]
@@ -257,7 +298,7 @@ use affn::cartesian::Position as CPos;
 use affn::spherical::Position as SPos;
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 
 #[derive(Debug, Copy, Clone)]
 struct Frame;
@@ -289,7 +330,7 @@ Example:
 ```rust
 use affn::centers::ReferenceCenter;
 use affn::ellipsoidal::Position;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::qtty::{DEG, M};
 
 #[derive(Debug, Copy, Clone)]
@@ -342,11 +383,11 @@ Available built-ins include:
 
 Run the included examples:
 
-- `cargo run --example basic_cartesian`
-- `cargo run --example conic_showcase`
-- `cargo run --example parameterized_center`
-- `cargo run --example spherical_roundtrip`
-- `cargo run --example serde_roundtrip --features serde`
+- `cargo run --example 01_basic_cartesian`
+- `cargo run --example 04_conic_showcase`
+- `cargo run --example 02_parameterized_center`
+- `cargo run --example 03_spherical_roundtrip`
+- `cargo run --example 05_serde_roundtrip --features serde`
 
 ## Interpolation
 
@@ -385,7 +426,7 @@ Conic kind and error enums use their Serde variant representations.
 Standalone unit frame, ellipsoid and conic-kind markers use Serde unit
 representations. AFFN provides no built-in self-describing geometry envelope.
 
-Run the example with `cargo run --example serde_roundtrip --features serde`.
+Run the example with `cargo run --example 05_serde_roundtrip --features serde`.
 
 ## License
 

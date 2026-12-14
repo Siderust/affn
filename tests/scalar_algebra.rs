@@ -1,6 +1,6 @@
 use affn::algebra::{Point2, Vector2};
 use qtty::{
-    units::{Kilometer, Meter},
+    unit::{Kilometer, Meter},
     Quantity,
 };
 
@@ -35,7 +35,7 @@ fn integer_components_preserve_full_range_and_layout() {
 
 #[test]
 fn inner_product_uses_qtty_product_unit_and_reports_overflow() {
-    type Product = <Meter as qtty::UnitMul<Kilometer>>::Output;
+    type Product = <Meter as qtty::unit::UnitMul<Kilometer>>::Output;
     let left = Vector2::<(), Meter, f32>::new(2.0, -3.0);
     let right = Vector2::<(), Kilometer, f32>::new(4.0, 5.0);
     let result: Quantity<Product, f32> = left.try_dot(right).unwrap();
@@ -51,4 +51,25 @@ fn inner_product_uses_qtty_product_unit_and_reports_overflow() {
         left.try_dot(invalid),
         Err(affn::NumericalError::NonFiniteInput)
     );
+}
+
+#[test]
+fn integer_affine_add_sub_preserves_values() {
+    let a = Point2::<(), Meter, i32>::from_values([10, -20]);
+    let d = Vector2::<(), Meter, i32>::from_values([3, 4]);
+    let b = a + d;
+    assert_eq!(b.x().value(), 13);
+    assert_eq!(b.y().value(), -16);
+    let back: Vector2<(), Meter, i32> = b - a;
+    assert_eq!(back, d);
+}
+
+#[test]
+fn try_to_unit_rejects_inexact_integer_conversion() {
+    let meters = Vector2::<(), Meter, i32>::from_values([1500, 0]);
+    assert!(meters.try_to_unit::<Kilometer>().is_err());
+    let exact = Vector2::<(), Meter, i32>::from_values([2000, 1000]);
+    let km = exact.try_to_unit::<Kilometer>().unwrap();
+    assert_eq!(km.x().value(), 2);
+    assert_eq!(km.y().value(), 1);
 }

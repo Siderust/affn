@@ -3,7 +3,7 @@ use super::*;
 use qtty::angular::{Degrees, Radians};
 #[allow(unused_imports)]
 use qtty::length::{Kilometers, Meters};
-use qtty::units::Meter;
+use qtty::unit::Meter;
 use qtty::{DEG, M};
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct TestFrame;

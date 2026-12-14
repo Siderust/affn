@@ -1,7 +1,7 @@
 use affn::cartesian::Position as CPos;
 use affn::centers::ReferenceCenter;
 use affn::frames::ReferenceFrame;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 use affn::spherical::Position as SPos;
 #[derive(Debug, Copy, Clone)]
 struct Frame;

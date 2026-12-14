@@ -546,7 +546,7 @@ mod tests {
     use qtty::angular::{Degrees, Radians};
     #[allow(unused_imports)]
     use qtty::length::{Kilometers, Meters};
-    use qtty::units::{Kilometer, Parsec};
+    use qtty::unit::{Kilometer, Parsec};
     use qtty::Quantity;
     use qtty::DEG;
     #[test]

@@ -7,7 +7,7 @@
 //! ```compile_fail
 //! use affn::planar::Position;
 //! use affn::prelude::*;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! #[derive(Debug, Copy, Clone, ReferenceFrame)]
 //! struct Frame;
@@ -26,12 +26,10 @@ use crate::algebra::{Point2, Space, Vector2};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use crate::ops::{Isometry2, Rotation2, Translation2};
-use qtty::angular::Radians;
+use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Unit};
-
-#[cfg(not(feature = "std"))]
-use qtty::{Real, Transcendental};
+use qtty::unit::UnitMul;
+use qtty::{Quantity, Real, Scalar, Transcendental, Unit};
 
 #[derive(Debug, Copy, Clone)]
 pub struct PlanarSpace<C: ReferenceCenter, F: ReferenceFrame>(PhantomData<(C, F)>);
@@ -46,35 +44,35 @@ impl<F: ReferenceFrame> Space for FrameSpace<F> {}
 /// A free vector in a 2D frame.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Vector<F: ReferenceFrame, U: Unit> {
-    xy: Vector2<FrameSpace<F>, U>,
+pub struct Vector<F: ReferenceFrame, U: Unit, S: Scalar = f64> {
+    xy: Vector2<FrameSpace<F>, U, S>,
 }
 
 /// A displacement vector in a 2D frame.
-pub type Displacement<F, U> = Vector<F, U>;
+pub type Displacement<F, U, S = f64> = Vector<F, U, S>;
 
 /// A velocity vector in a 2D frame.
-pub type Velocity<F, U> = Vector<F, U>;
+pub type Velocity<F, U, S = f64> = Vector<F, U, S>;
 
 /// A 2D affine point relative to a center and frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> {
-    xy: Point2<PlanarSpace<C, F>, U>,
+pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar = f64> {
+    xy: Point2<PlanarSpace<C, F>, U, S>,
     center_params: C::Params,
 }
 
 /// A normalized 2D direction.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Direction<F: ReferenceFrame> {
-    xy: [f64; 2],
+pub struct Direction<F: ReferenceFrame, S: Real = f64> {
+    xy: [S; 2],
     _frame: PhantomData<F>,
 }
 
-impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T) -> Self {
         Self {
             xy: Vector2::new(x, y),
         }
@@ -82,7 +80,7 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 
     #[inline]
     #[must_use]
-    pub fn from_components(components: [Quantity<U>; 2]) -> Self {
+    pub fn from_components(components: [Quantity<U, S>; 2]) -> Self {
         Self {
             xy: Vector2::from_components(components),
         }
@@ -90,33 +88,25 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.xy.x()
     }
 
     #[inline]
     #[must_use]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.xy.y()
     }
 
     #[inline]
     #[must_use]
-    pub fn components(self) -> [Quantity<U>; 2] {
+    pub fn components(self) -> [Quantity<U, S>; 2] {
         self.xy.components()
     }
 
     #[inline]
     #[must_use]
-    pub fn magnitude(&self) -> Quantity<U> {
-        let x = self.x().value();
-        let y = self.y().value();
-        Quantity::new(x.hypot(y))
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn scale(&self, factor: f64) -> Self {
+    pub fn scale(&self, factor: S) -> Self {
         Self {
             xy: self.xy.scale(factor),
         }
@@ -124,29 +114,84 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 
     #[inline]
     #[must_use]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Vector<F, U2> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(&self) -> Vector<F, U2, S>
+    where
+        S: Real,
+    {
         Vector {
             xy: self.xy.to_unit(),
         }
+    }
+
+    /// Converts under qtty's exact-by-default conversion policy.
+    #[inline]
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Vector<F, U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        Ok(Vector {
+            xy: self.xy.try_to_unit()?,
+        })
     }
 
     /// Relabels metadata without changing coordinates. The caller must establish
     /// that the components already use basis `F2`.
     #[inline]
     #[must_use]
-    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Vector<F2, U> {
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Vector<F2, U, S> {
         Vector::new(self.x(), self.y())
     }
 }
 
-impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Real> Vector<F, U, S> {
+    /// Euclidean magnitude via a hypot fold (avoids intermediate overflow).
     #[inline]
-    pub fn normalize(&self) -> Result<Direction<F>, crate::NumericalError> {
+    #[must_use]
+    pub fn magnitude(&self) -> Quantity<U, S> {
+        Quantity::new(crate::components::norm([
+            self.x().value(),
+            self.y().value(),
+        ]))
+    }
+}
+
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U, S> {
+    /// Squared magnitude in the product unit `U·U`.
+    #[inline]
+    #[must_use]
+    pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output, S> {
+        crate::components::dot_quantities(self.components(), self.components())
+    }
+
+    /// Dot product with another planar vector.
+    #[inline]
+    #[must_use]
+    pub fn dot(&self, other: &Self) -> Quantity<<U as UnitMul<U>>::Output, S> {
+        crate::components::dot_quantities(self.components(), other.components())
+    }
+}
+
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vector<F, U, S> {
+    /// Fallible dot product with checked multiply and finite accumulation.
+    #[inline]
+    pub fn try_dot(
+        &self,
+        other: &Self,
+    ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, crate::NumericalError> {
+        crate::components::try_dot_quantities(self.components(), other.components())
+    }
+}
+
+impl<F: ReferenceFrame, U: LengthUnit, S: Real> Vector<F, U, S> {
+    #[inline]
+    pub fn normalize(&self) -> Result<Direction<F, S>, crate::NumericalError> {
         Direction::new(self.x().value(), self.y().value())
     }
 }
 
-impl<F: ReferenceFrame, U: Unit> Add for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Add for Vector<F, U, S> {
     type Output = Self;
 
     #[inline]
@@ -157,9 +202,9 @@ impl<F: ReferenceFrame, U: Unit> Add for Vector<F, U> {
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Add, add for Vector<F, U>, Vector<F, U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Scalar] Add, add for Vector<F, U, S>, Vector<F, U, S> }
 
-impl<F: ReferenceFrame, U: Unit> Sub for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Sub for Vector<F, U, S> {
     type Output = Self;
 
     #[inline]
@@ -170,9 +215,9 @@ impl<F: ReferenceFrame, U: Unit> Sub for Vector<F, U> {
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Sub, sub for Vector<F, U>, Vector<F, U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Scalar] Sub, sub for Vector<F, U, S>, Vector<F, U, S> }
 
-impl<F: ReferenceFrame, U: Unit> Neg for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar + Neg<Output = S>> Neg for Vector<F, U, S> {
     type Output = Self;
 
     #[inline]
@@ -181,12 +226,12 @@ impl<F: ReferenceFrame, U: Unit> Neg for Vector<F, U> {
     }
 }
 
-forward_ref_unop! { impl[F: ReferenceFrame, U: Unit] Neg, neg for Vector<F, U> }
+forward_ref_unop! { impl[F: ReferenceFrame, U: Unit, S: Scalar + Neg<Output = S>] Neg, neg for Vector<F, U, S> }
 
-impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C, F, U, S> {
     #[inline]
     #[must_use]
-    pub fn new_with_params<T: Into<Quantity<U>>>(center_params: C::Params, x: T, y: T) -> Self {
+    pub fn new_with_params<T: Into<Quantity<U, S>>>(center_params: C::Params, x: T, y: T) -> Self {
         Self {
             xy: Point2::new(x, y),
             center_params,
@@ -203,7 +248,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     pub fn checked_sub(
         &self,
         rhs: &Self,
-    ) -> Result<Displacement<F, U>, crate::cartesian::CenterParamsMismatchError> {
+    ) -> Result<Displacement<F, U, S>, crate::cartesian::CenterParamsMismatchError> {
         if self.center_params != rhs.center_params {
             return Err(crate::cartesian::CenterParamsMismatchError {
                 operation: "planar position subtraction",
@@ -214,38 +259,42 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 
     #[inline]
     #[must_use]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.xy.x()
     }
 
     #[inline]
     #[must_use]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.xy.y()
     }
 
     #[inline]
     #[must_use]
-    pub fn distance(&self) -> Quantity<U> {
-        let x = self.x().value();
-        let y = self.y().value();
-        Quantity::new(x.hypot(y))
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn to_unit<U2: LengthUnit>(&self) -> Position<C, F, U2>
+    pub fn to_unit<U2: LengthUnit>(&self) -> Position<C, F, U2, S>
     where
+        S: Real,
         C::Params: Clone,
     {
         Position::new_with_params(self.center_params.clone(), self.x().to(), self.y().to())
+    }
+
+    /// Converts under qtty's exact-by-default conversion policy.
+    #[inline]
+    pub fn try_to_unit<U2: LengthUnit>(&self) -> Result<Position<C, F, U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+        C::Params: Clone,
+    {
+        let [x, y] = crate::components::try_to_unit([self.x(), self.y()])?;
+        Ok(Position::new_with_params(self.center_params.clone(), x, y))
     }
 
     /// Relabels metadata without changing coordinates. The caller must establish
     /// that the components already use basis `F2`.
     #[inline]
     #[must_use]
-    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Position<C, F2, U>
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Position<C, F2, U, S>
     where
         C::Params: Clone,
     {
@@ -253,26 +302,40 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     }
 }
 
-impl<C, F, U> Position<C, F, U>
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, F, U, S> {
+    /// Radial distance from the origin using a hypot fold.
+    #[inline]
+    #[must_use]
+    pub fn distance(&self) -> Quantity<U, S> {
+        Quantity::new(crate::components::norm([
+            self.x().value(),
+            self.y().value(),
+        ]))
+    }
+}
+
+impl<C, F, U, S> Position<C, F, U, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
     #[inline]
     #[must_use]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T) -> Self {
         Self::new_with_params((), x, y)
     }
 }
 
-impl<C, F, U> Sub for Position<C, F, U>
+impl<C, F, U, S> Sub for Position<C, F, U, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
-    type Output = Displacement<F, U>;
+    type Output = Displacement<F, U, S>;
 
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
@@ -281,25 +344,27 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Sub, sub for Position<C, F, U>, Position<C, F, U>
+    impl[C, F, U, S] Sub, sub for Position<C, F, U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter<Params = ()>,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
     )
 }
 
-impl<C, F, U> Add<Displacement<F, U>> for Position<C, F, U>
+impl<C, F, U, S> Add<Displacement<F, U, S>> for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
     C::Params: Clone,
 {
     type Output = Self;
 
     #[inline]
-    fn add(self, rhs: Displacement<F, U>) -> Self::Output {
+    fn add(self, rhs: Displacement<F, U, S>) -> Self::Output {
         Self {
             xy: self.xy + Vector2::from_components(rhs.components()),
             center_params: self.center_params.clone(),
@@ -308,26 +373,28 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Add, add for Position<C, F, U>, Displacement<F, U>
+    impl[C, F, U, S] Add, add for Position<C, F, U, S>, Displacement<F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
         C::Params: Copy,
     )
 }
 
-impl<C, F, U> Sub<Displacement<F, U>> for Position<C, F, U>
+impl<C, F, U, S> Sub<Displacement<F, U, S>> for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
     C::Params: Clone,
 {
     type Output = Self;
 
     #[inline]
-    fn sub(self, rhs: Displacement<F, U>) -> Self::Output {
+    fn sub(self, rhs: Displacement<F, U, S>) -> Self::Output {
         Self {
             xy: self.xy - Vector2::from_components(rhs.components()),
             center_params: self.center_params.clone(),
@@ -336,35 +403,37 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Sub, sub for Position<C, F, U>, Displacement<F, U>
+    impl[C, F, U, S] Sub, sub for Position<C, F, U, S>, Displacement<F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
         C::Params: Copy,
     )
 }
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Normalizes finite, nonzero components.
     #[inline]
-    pub fn new(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
+    pub fn new(x: S, y: S) -> Result<Self, crate::NumericalError> {
         crate::numerical::normalize([x, y]).map(Self::from_unit_components)
     }
 
-    /// Validates that finite components have unit norm within `1e-10`.
+    /// Validates that finite components have unit norm within a Real tolerance.
     #[inline]
-    pub fn new_unit(x: f64, y: f64) -> Result<Self, crate::NumericalError> {
+    pub fn new_unit(x: S, y: S) -> Result<Self, crate::NumericalError> {
         if !x.is_finite() || !y.is_finite() {
             return Err(crate::NumericalError::NonFiniteInput);
         }
-        if (x.hypot(y) - 1.0).abs() > 1e-10 {
+        let tol = crate::numerical::tolerance::<S>(1e-10, 16.0);
+        if (x.hypot(y) - S::ONE).abs() > tol {
             return Err(crate::NumericalError::InvalidCoordinates);
         }
         Ok(Self::from_unit_components([x, y]))
     }
 
-    fn from_unit_components(xy: [f64; 2]) -> Self {
+    pub(crate) fn from_unit_components(xy: [S; 2]) -> Self {
         Self {
             xy,
             _frame: PhantomData,
@@ -373,25 +442,28 @@ impl<F: ReferenceFrame> Direction<F> {
 
     #[inline]
     #[must_use]
-    pub fn x(&self) -> f64 {
+    pub fn x(&self) -> S {
         self.xy[0]
     }
 
     #[inline]
     #[must_use]
-    pub fn y(&self) -> f64 {
+    pub fn y(&self) -> S {
         self.xy[1]
     }
 
     #[inline]
     #[must_use]
-    pub fn angle(self) -> Radians {
-        Radians::new(self.y().atan2(self.x()))
+    pub fn angle(self) -> Quantity<qtty::unit::Radian, S>
+    where
+        S: Transcendental,
+    {
+        Quantity::new(self.y().atan2(self.x()))
     }
 
     #[inline]
     #[must_use]
-    pub fn scale<U: LengthUnit>(&self, magnitude: Quantity<U>) -> Displacement<F, U> {
+    pub fn scale<U: LengthUnit>(&self, magnitude: Quantity<U, S>) -> Displacement<F, U, S> {
         Displacement::new(
             Quantity::new(magnitude.value() * self.x()),
             Quantity::new(magnitude.value() * self.y()),
@@ -402,8 +474,8 @@ impl<F: ReferenceFrame> Direction<F> {
     /// Zero radius returns the center.
     pub fn position<C: ReferenceCenter<Params = ()>, U: LengthUnit>(
         &self,
-        radius: Quantity<U>,
-    ) -> Result<Position<C, F, U>, crate::NumericalError> {
+        radius: Quantity<U, S>,
+    ) -> Result<Position<C, F, U, S>, crate::NumericalError> {
         self.position_with_params((), radius)
     }
 
@@ -411,8 +483,8 @@ impl<F: ReferenceFrame> Direction<F> {
     pub fn position_with_params<C: ReferenceCenter, U: LengthUnit>(
         &self,
         center_params: C::Params,
-        radius: Quantity<U>,
-    ) -> Result<Position<C, F, U>, crate::NumericalError> {
+        radius: Quantity<U, S>,
+    ) -> Result<Position<C, F, U, S>, crate::NumericalError> {
         crate::numerical::validate_radius(radius.value())?;
         let [x, y] = self.scale(radius).components();
         if !x.value().is_finite() || !y.value().is_finite() {
@@ -422,41 +494,42 @@ impl<F: ReferenceFrame> Direction<F> {
     }
 }
 
-impl<F: ReferenceFrame, U: Unit> Mul<Vector<F, U>> for Rotation2 {
-    type Output = Vector<F, U>;
+impl<F: ReferenceFrame, U: Unit, S: Real> Mul<Vector<F, U, S>> for Rotation2<S> {
+    type Output = Vector<F, U, S>;
 
     #[inline]
-    fn mul(self, rhs: Vector<F, U>) -> Self::Output {
+    fn mul(self, rhs: Vector<F, U, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()]);
         Vector::new(Quantity::new(x), Quantity::new(y))
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Mul, mul for Rotation2, Vector<F, U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Real] Mul, mul for Rotation2<S>, Vector<F, U, S> }
 
-impl<F: ReferenceFrame> Mul<Direction<F>> for Rotation2 {
-    type Output = Direction<F>;
+impl<F: ReferenceFrame, S: Real> Mul<Direction<F, S>> for Rotation2<S> {
+    type Output = Direction<F, S>;
 
     #[inline]
-    fn mul(self, rhs: Direction<F>) -> Self::Output {
+    fn mul(self, rhs: Direction<F, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x(), rhs.y()]);
         Direction::from_unit_components([x, y])
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame] Mul, mul for Rotation2, Direction<F> }
+forward_ref_binop! { impl[F: ReferenceFrame, S: Real] Mul, mul for Rotation2<S>, Direction<F, S> }
 
-impl<C, F, U> Mul<Position<C, F, U>> for Rotation2
+impl<C, F, U, S> Mul<Position<C, F, U, S>> for Rotation2<S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
     C::Params: Clone,
 {
-    type Output = Position<C, F, U>;
+    type Output = Position<C, F, U, S>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F, U, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()]);
         Position::new_with_params(
             rhs.center_params.clone(),
@@ -467,26 +540,28 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Mul, mul for Rotation2, Position<C, F, U>
+    impl[C, F, U, S] Mul, mul for Rotation2<S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
         C::Params: Copy,
     )
 }
 
-impl<C, F, U> Mul<Position<C, F, U>> for Translation2<U>
+impl<C, F, U, S> Mul<Position<C, F, U, S>> for Translation2<U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
     C::Params: Clone,
 {
-    type Output = Result<Position<C, F, U>, crate::NumericalError>;
+    type Output = Result<Position<C, F, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F, U, S>) -> Self::Output {
         let [x, y] = self.apply_array([rhs.x().value(), rhs.y().value()])?;
         Ok(Position::new_with_params(
             rhs.center_params.clone(),
@@ -497,26 +572,28 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Mul, mul for Translation2<U>, Position<C, F, U>
+    impl[C, F, U, S] Mul, mul for Translation2<U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
         C::Params: Copy,
     )
 }
 
-impl<C, F, U> Mul<Position<C, F, U>> for Isometry2<U>
+impl<C, F, U, S> Mul<Position<C, F, U, S>> for Isometry2<U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
     C::Params: Clone,
 {
-    type Output = Result<Position<C, F, U>, crate::NumericalError>;
+    type Output = Result<Position<C, F, U, S>, crate::NumericalError>;
 
     #[inline]
-    fn mul(self, rhs: Position<C, F, U>) -> Self::Output {
+    fn mul(self, rhs: Position<C, F, U, S>) -> Self::Output {
         let [x, y] = self.apply_point([rhs.x().value(), rhs.y().value()])?;
         Ok(Position::new_with_params(
             rhs.center_params.clone(),
@@ -527,11 +604,12 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Mul, mul for Isometry2<U>, Position<C, F, U>
+    impl[C, F, U, S] Mul, mul for Isometry2<U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
         C::Params: Copy,
     )
 }
@@ -541,7 +619,7 @@ mod tests {
     use super::*;
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use qtty::angular::Radians;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::Quantity;
 
     #[derive(Debug, Copy, Clone, ReferenceFrame)]
@@ -605,7 +683,7 @@ mod tests {
 
     #[test]
     fn vector_from_components() {
-        use qtty::units::Meter;
+        use qtty::unit::Meter;
         let qs = [Quantity::<Meter>::new(5.0), Quantity::<Meter>::new(-3.0)];
         let v = Vector::<TestFrame, Meter>::from_components(qs);
         assert_eq!(v.components()[0], Quantity::<Meter>::new(5.0));
@@ -628,7 +706,7 @@ mod tests {
 
     #[test]
     fn vector_to_unit() {
-        use qtty::units::Kilometer;
+        use qtty::unit::Kilometer;
         let v = Vector::<TestFrame, Meter>::new(1000.0, 2000.0);
         let vkm: Vector<TestFrame, Kilometer> = v.to_unit();
         assert!((vkm.x().value() - 1.0).abs() < 1e-10);
@@ -666,7 +744,7 @@ mod tests {
 
     #[test]
     fn position_to_unit() {
-        use qtty::units::Kilometer;
+        use qtty::unit::Kilometer;
         let p = Position::<TestCenter, TestFrame, Meter>::new(1000.0, 2000.0);
         let pkm: Position<TestCenter, TestFrame, Kilometer> = p.to_unit();
         assert!((pkm.x().value() - 1.0).abs() < 1e-10);

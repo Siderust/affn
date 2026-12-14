@@ -1,7 +1,7 @@
 use affn::algebra::{Point, Vector};
 use affn::{cartesian, planar, DeriveReferenceCenter, DeriveReferenceFrame};
 use qtty::{
-    units::{Kilometer, Meter},
+    unit::{Kilometer, Meter},
     Quantity,
 };
 

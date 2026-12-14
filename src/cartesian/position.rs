@@ -1,6 +1,6 @@
 //! # Cartesian Position (Affine Points)
 //!
-//! This module defines [`Position<C, F, U>`], an **affine point** in 3D space.
+//! This module defines [`Position<C, F, U, S>`], an **affine point** in 3D space.
 //!
 //! ## Mathematical Model
 //!
@@ -34,7 +34,7 @@
 //! use affn::cartesian::{Position, Displacement};
 //! use affn::centers::ReferenceCenter;
 //! use affn::frames::ReferenceFrame;
-//! use qtty::units::Meter;
+//! use qtty::unit::Meter;
 //!
 //! // Define custom center and frame (astronomy types are in downstream crates)
 //! #[derive(Debug, Copy, Clone)]
@@ -67,8 +67,9 @@ use super::vector::Displacement;
 use super::xyz::XYZ;
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
+use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::length::LengthUnit;
-use qtty::Quantity;
+use qtty::{Quantity, Real, Scalar};
 
 use core::marker::PhantomData;
 use core::ops::{Add, Sub};
@@ -119,14 +120,15 @@ impl core::error::Error for CenterParamsMismatchError {}
 /// - `C`: The reference center (e.g., `Heliocentric`, `Geocentric`, `Topocentric`)
 /// - `F`: The reference frame (e.g., `ICRS`, `EclipticMeanJ2000`, `Equatorial`)
 /// - `U`: The length unit (e.g., `AstronomicalUnit`, `Kilometer`)
+/// - `S`: qtty scalar representation (defaults to `f64`)
 ///
 /// # Center Parameters
 ///
 /// Some centers (like `Topocentric`) require runtime parameters stored in `C::Params`.
 /// For most centers, `Params = ()` (zero overhead).
 #[derive(Debug, Clone, Copy)]
-pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> {
-    xyz: XYZ<Quantity<U>>,
+pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar = f64> {
+    xyz: XYZ<Quantity<U, S>>,
     center_params: C::Params,
     _frame: PhantomData<F>,
 }
@@ -135,14 +137,14 @@ pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> {
 // Constructors with explicit center parameters
 // =============================================================================
 
-impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C, F, U, S> {
     /// Creates a new position with explicit center parameters.
     ///
     /// # Arguments
     /// - `center_params`: Runtime parameters for the center (e.g., `ObserverSite` for Topocentric)
-    /// - `x`, `y`, `z`: Component values (converted to `Quantity<U>`)
+    /// - `x`, `y`, `z`: Component values (converted to `Quantity<U, S>`)
     #[inline]
-    pub fn new_with_params<T: Into<Quantity<U>>>(
+    pub fn new_with_params<T: Into<Quantity<U, S>>>(
         center_params: C::Params,
         x: T,
         y: T,
@@ -157,7 +159,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 
     /// Creates a position from internal storage with explicit center parameters.
     #[inline]
-    pub(crate) fn from_xyz_with_params(center_params: C::Params, xyz: XYZ<Quantity<U>>) -> Self {
+    pub(crate) fn from_xyz_with_params(center_params: C::Params, xyz: XYZ<Quantity<U, S>>) -> Self {
         Self {
             xyz,
             center_params,
@@ -165,9 +167,9 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
         }
     }
 
-    /// Creates a position from a `[Quantity<U>; 3]` array with explicit center parameters.
+    /// Creates a position from a `[Quantity<U, S>; 3]` array with explicit center parameters.
     #[inline]
-    pub fn from_array(center_params: C::Params, arr: [Quantity<U>; 3]) -> Self {
+    pub fn from_array(center_params: C::Params, arr: [Quantity<U, S>; 3]) -> Self {
         Self {
             xyz: XYZ::from_array(arr),
             center_params,
@@ -179,9 +181,9 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     #[inline]
     pub const fn new_const(
         center_params: C::Params,
-        x: Quantity<U>,
-        y: Quantity<U>,
-        z: Quantity<U>,
+        x: Quantity<U, S>,
+        y: Quantity<U, S>,
+        z: Quantity<U, S>,
     ) -> Self {
         Self {
             xyz: XYZ::new(x, y, z),
@@ -201,11 +203,12 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 // Convenience constructors for centers with Params = ()
 // =============================================================================
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S> Position<C, F, U, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
     /// Creates a new position for centers with `Params = ()`.
     ///
@@ -216,7 +219,7 @@ where
     /// use affn::cartesian::Position;
     /// use affn::frames::ReferenceFrame;
     /// use affn::centers::ReferenceCenter;
-    /// use qtty::units::Meter;
+    /// use qtty::unit::Meter;
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct WorldFrame;
@@ -234,22 +237,22 @@ where
     /// let pos = Position::<WorldOrigin, WorldFrame, Meter>::new(1.0, 0.0, 0.0);
     /// ```
     #[inline]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T, z: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T, z: T) -> Self {
         Self::new_with_params((), x, y, z)
     }
 
-    /// Creates a position from a `[Quantity<U>; 3]` array for centers with `Params = ()`.
+    /// Creates a position from a `[Quantity<U, S>; 3]` array for centers with `Params = ()`.
     #[inline]
-    pub fn from_array_origin(arr: [Quantity<U>; 3]) -> Self {
+    pub fn from_array_origin(arr: [Quantity<U, S>; 3]) -> Self {
         Self::from_array((), arr)
     }
 
     /// The origin of this coordinate system (all coordinates zero).
     pub const CENTER: Self = Self::new_const(
         (),
-        Quantity::<U>::new(0.0),
-        Quantity::<U>::new(0.0),
-        Quantity::<U>::new(0.0),
+        Quantity::<U, S>::new(S::ZERO),
+        Quantity::<U, S>::new(S::ZERO),
+        Quantity::<U, S>::new(S::ZERO),
     );
 }
 
@@ -257,34 +260,37 @@ where
 // Component Access
 // =============================================================================
 
-impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C, F, U, S> {
     /// Returns the x-component.
     #[inline]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.xyz.x()
     }
 
     /// Returns the y-component.
     #[inline]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.xyz.y()
     }
 
     /// Returns the z-component.
     #[inline]
-    pub fn z(&self) -> Quantity<U> {
+    pub fn z(&self) -> Quantity<U, S> {
         self.xyz.z()
     }
 
     /// Returns whether all position components are finite.
     #[inline]
-    pub fn is_finite(&self) -> bool {
+    pub fn is_finite(&self) -> bool
+    where
+        S: Real,
+    {
         self.x().value().is_finite() && self.y().value().is_finite() && self.z().value().is_finite()
     }
 
-    /// Returns a reference to the underlying `[Quantity<U>; 3]` array.
+    /// Returns a reference to the underlying `[Quantity<U, S>; 3]` array.
     #[inline]
-    pub fn as_array(&self) -> &[Quantity<U>; 3] {
+    pub fn as_array(&self) -> &[Quantity<U, S>; 3] {
         self.xyz.as_array()
     }
 
@@ -293,14 +299,26 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     /// The center and frame are preserved while each Cartesian component is
     /// converted independently via `qtty::Quantity::to`.
     #[inline]
-    pub fn to_unit<U2: LengthUnit>(&self) -> Position<C, F, U2>
+    pub fn to_unit<U2: LengthUnit>(&self) -> Position<C, F, U2, S>
     where
+        S: Real,
         C::Params: Clone,
     {
         Position::from_array(
             self.center_params.clone(),
             crate::components::to_unit(*self.as_array()),
         )
+    }
+
+    /// Converts this position under qtty's exact-by-default conversion policy.
+    #[inline]
+    pub fn try_to_unit<U2: LengthUnit>(&self) -> Result<Position<C, F, U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+        C::Params: Clone,
+    {
+        crate::components::try_to_unit(*self.as_array())
+            .map(|arr| Position::from_array(self.center_params.clone(), arr))
     }
 
     /// Reinterprets this position as belonging to a different reference frame.
@@ -313,7 +331,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     /// position in the destination frame. Use a typed frame transform for a
     /// change of basis.
     #[inline]
-    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Position<C, F2, U>
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Position<C, F2, U, S>
     where
         C::Params: Clone,
     {
@@ -325,10 +343,10 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 // Geometric Operations
 // =============================================================================
 
-impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, F, U, S> {
     /// Computes the distance from the reference center.
     #[inline]
-    pub fn distance(&self) -> Quantity<U> {
+    pub fn distance(&self) -> Quantity<U, S> {
         self.xyz.magnitude()
     }
 
@@ -336,7 +354,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     ///
     /// For runtime-parameterized centers, use [`try_distance_to`](Self::try_distance_to).
     #[inline]
-    pub fn distance_to(&self, other: &Self) -> Quantity<U>
+    pub fn distance_to(&self, other: &Self) -> Quantity<U, S>
     where
         C: ReferenceCenter<Params = ()>,
     {
@@ -348,7 +366,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     ///
     /// For centers with `Params = ()`, this always succeeds.
     #[inline]
-    pub fn try_distance_to(&self, other: &Self) -> Result<Quantity<U>, CenterParamsMismatchError>
+    pub fn try_distance_to(&self, other: &Self) -> Result<Quantity<U, S>, CenterParamsMismatchError>
     where
         C::Params: PartialEq,
     {
@@ -367,17 +385,19 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
     ///
     /// Returns an error if the position is at the origin.
     #[inline]
-    pub fn direction(&self) -> Result<super::Direction<F>, crate::NumericalError> {
+    pub fn direction(&self) -> Result<super::Direction<F, S>, crate::NumericalError> {
         self.xyz
             .to_raw()
-            .try_normalize()
+            .raw_try_normalize()
             .map(super::Direction::from_xyz_unchecked)
     }
+}
 
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U, f64> {
     /// Converts this Cartesian position to spherical coordinates.
     ///
-    /// Returns a spherical position with the same center and frame,
-    /// with (polar, azimuth, distance) computed from (x, y, z).
+    /// Spherical canonicalization currently relies on qtty's `f64`-only angle
+    /// helpers, so this conversion is restricted to the default scalar.
     #[inline]
     pub fn to_spherical(
         &self,
@@ -400,13 +420,14 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 // Affine Space Operations: Position - Position -> Vector
 // =============================================================================
 
-impl<C, F, U> Sub for Position<C, F, U>
+impl<C, F, U, S> Sub for Position<C, F, U, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
-    type Output = Displacement<F, U>;
+    type Output = Displacement<F, U, S>;
 
     /// Computes the displacement vector from `other` to `self`.
     ///
@@ -421,20 +442,21 @@ where
     }
 }
 
-impl<C, F, U> Sub<&Position<C, F, U>> for &Position<C, F, U>
+impl<C, F, U, S> Sub<&Position<C, F, U, S>> for &Position<C, F, U, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
-    type Output = Displacement<F, U>;
+    type Output = Displacement<F, U, S>;
 
     /// Computes the displacement vector from `other` to `self`.
     ///
     /// Only available when `C::Params = ()`. Use [`Position::checked_sub`]
     /// for parameterized centers.
     #[inline]
-    fn sub(self, other: &Position<C, F, U>) -> Self::Output {
+    fn sub(self, other: &Position<C, F, U, S>) -> Self::Output {
         Displacement::from_xyz(self.xyz - other.xyz)
     }
 }
@@ -444,30 +466,35 @@ where
 // variants, which forward to the by-value impl and therefore inherit its
 // `Copy` requirement on `C::Params`.
 forward_ref_binop_lhs! {
-    impl[C, F, U] Sub, sub for Position<C, F, U>, Position<C, F, U>
+    impl[C, F, U, S] Sub, sub for Position<C, F, U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter<Params = ()>,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
     )
 }
 forward_ref_binop_rhs! {
-    impl[C, F, U] Sub, sub for Position<C, F, U>, Position<C, F, U>
+    impl[C, F, U, S] Sub, sub for Position<C, F, U, S>, Position<C, F, U, S>
     where (
         C: ReferenceCenter<Params = ()>,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
     )
 }
 
-impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C, F, U, S> {
     /// Checked subtraction that returns `Err` instead of panicking when
     /// center parameters don't match.
     ///
     /// This is the safe alternative to the `Sub` operator (`pos_a - pos_b`).
     /// For centers with `Params = ()`, this always succeeds.
     #[inline]
-    pub fn checked_sub(&self, other: &Self) -> Result<Displacement<F, U>, CenterParamsMismatchError>
+    pub fn checked_sub(
+        &self,
+        other: &Self,
+    ) -> Result<Displacement<F, U, S>, CenterParamsMismatchError>
     where
         C::Params: PartialEq,
     {
@@ -484,17 +511,18 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U> {
 // Affine Space Operations: Position + Vector -> Position
 // =============================================================================
 
-impl<C, F, U> Add<Displacement<F, U>> for Position<C, F, U>
+impl<C, F, U, S> Add<Displacement<F, U, S>> for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
     type Output = Self;
 
     /// Translates the position by a displacement vector.
     #[inline]
-    fn add(self, displacement: Displacement<F, U>) -> Self::Output {
+    fn add(self, displacement: Displacement<F, U, S>) -> Self::Output {
         Self::from_xyz_with_params(
             self.center_params.clone(),
             self.xyz + XYZ::from_array(*displacement.as_array()),
@@ -502,17 +530,18 @@ where
     }
 }
 
-impl<C, F, U> Sub<Displacement<F, U>> for Position<C, F, U>
+impl<C, F, U, S> Sub<Displacement<F, U, S>> for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
     type Output = Self;
 
     /// Translates the position backwards by a displacement vector.
     #[inline]
-    fn sub(self, displacement: Displacement<F, U>) -> Self::Output {
+    fn sub(self, displacement: Displacement<F, U, S>) -> Self::Output {
         Self::from_xyz_with_params(
             self.center_params.clone(),
             self.xyz - XYZ::from_array(*displacement.as_array()),
@@ -521,21 +550,23 @@ where
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Add, add for Position<C, F, U>, Displacement<F, U>
+    impl[C, F, U, S] Add, add for Position<C, F, U, S>, Displacement<F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
         C::Params: Copy,
     )
 }
 
 forward_ref_binop! {
-    impl[C, F, U] Sub, sub for Position<C, F, U>, Displacement<F, U>
+    impl[C, F, U, S] Sub, sub for Position<C, F, U, S>, Displacement<F, U, S>
     where (
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
         C::Params: Copy,
     )
 }
@@ -544,12 +575,13 @@ forward_ref_binop! {
 // PartialEq
 // =============================================================================
 
-impl<C, F, U> PartialEq for Position<C, F, U>
+impl<C, F, U, S> PartialEq for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     C::Params: PartialEq,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Scalar,
 {
     fn eq(&self, other: &Self) -> bool {
         self.xyz == other.xyz && self.center_params == other.center_params
@@ -561,13 +593,14 @@ where
 // =============================================================================
 
 impl_quantity_fmt_triplet! {
-    impl[C, F, U] for Position<C, F, U>
+    impl[C, F, U, S] for Position<C, F, U, S>
     where {
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Scalar,
     },
-    fmt_each: { Quantity<U>, },
+    fmt_each: { Quantity<U, S>, },
     |this, f, FmtOne| {
         write!(
             f,
@@ -593,7 +626,7 @@ mod tests {
     use qtty::angular::{Degrees, Radians};
     #[allow(unused_imports)]
     use qtty::length::{Kilometers, Meters};
-    use qtty::units::{Kilometer, Meter};
+    use qtty::unit::{Kilometer, Meter};
     use qtty::M;
     // Define test-specific frame and center
     #[derive(Debug, Copy, Clone, ReferenceFrame)]

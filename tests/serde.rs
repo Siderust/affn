@@ -15,8 +15,8 @@ use affn::frames::EclipticMeanJ2000;
 use affn::frames::{ReferenceFrame, SphericalNaming};
 use affn::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
 #[cfg(feature = "astro")]
-use qtty::units::AstronomicalUnit;
-use qtty::units::{Kilometer, Meter, Second};
+use qtty::unit::AstronomicalUnit;
+use qtty::unit::{Kilometer, Meter, Second};
 #[cfg(feature = "astro")]
 use qtty::AU;
 use qtty::{Per, DEG, KM, M};
@@ -435,7 +435,7 @@ fn test_oriented_conic_serde_roundtrip() {
 fn test_ellipsoidal_position_serde_roundtrip() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
     use qtty::angular::Degrees;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let pos = EllipsoidalPosition::<TestCenter, TestFrame, Meter>::new(
         Degrees::new(10.5),
@@ -457,7 +457,7 @@ fn test_ellipsoidal_position_serde_roundtrip() {
 fn test_ellipsoidal_position_serde_with_center_params() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
     use qtty::angular::Degrees;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let params = CenterParams {
         x: 1.0,
@@ -486,7 +486,7 @@ fn test_ellipsoidal_position_serde_with_center_params() {
 #[test]
 fn test_ellipsoidal_position_serde_missing_field_error() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let bad_json = r#"{"lon_deg": 10.0, "lat_deg": 20.0}"#;
     let result =
@@ -497,7 +497,7 @@ fn test_ellipsoidal_position_serde_missing_field_error() {
 #[test]
 fn test_ellipsoidal_position_serde_duplicate_field_error() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let bad_json = r#"{"lon_deg": 10.0, "lon_deg": 11.0, "lat_deg": 20.0, "height": 0.0}"#;
     let result =
@@ -508,7 +508,7 @@ fn test_ellipsoidal_position_serde_duplicate_field_error() {
 #[test]
 fn test_ellipsoidal_position_serde_unknown_field_ignored() {
     use affn::ellipsoidal::Position as EllipsoidalPosition;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
 
     let json_with_extra =
         r#"{"lon_deg": 5.0, "lat_deg": 10.0, "height": 100.0, "unknown": "ignored"}"#;
@@ -690,4 +690,104 @@ fn cartesian_vector_and_direction_decode_from_a_reader() {
         r#"{"xyz":[1,2,3],"xyz":[4,5,6]}"#.as_bytes()
     )
     .is_err());
+}
+
+#[test]
+fn cartesian_vector_i64_round_trip_preserves_exact_bits() {
+    let exact = (1_i64 << 53) + 3;
+    let v = Vector::<TestFrame, Meter, i64>::new(exact, -7, 11);
+    let json = serde_json::to_string(&v).unwrap();
+    let back: Vector<TestFrame, Meter, i64> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.x().value(), exact);
+    assert_eq!(back.y().value(), -7);
+    assert_eq!(back.z().value(), 11);
+}
+
+#[test]
+fn cartesian_direction_f32_round_trip_and_rejects_non_unit() {
+    let dir = CartesianDirection::<TestFrame, f32>::new(0.0, 1.0, 0.0).unwrap();
+    let json = serde_json::to_string(&dir).unwrap();
+    let back: CartesianDirection<TestFrame, f32> = serde_json::from_str(&json).unwrap();
+    assert!((back.y() - 1.0).abs() < 1e-6);
+
+    let bad = r#"{"xyz":[2.0,0.0,0.0]}"#;
+    assert!(serde_json::from_str::<CartesianDirection<TestFrame, f32>>(bad).is_err());
+}
+
+#[test]
+fn f64_vector_wire_format_compatibility() {
+    let v = Vector::<TestFrame, Meter>::new(1.5, -2.25, 3.0);
+    let json = serde_json::to_string(&v).unwrap();
+    assert_eq!(json, r#"{"xyz":[1.5,-2.25,3.0]}"#);
+    let back: Vector<TestFrame, Meter> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.x().value(), 1.5);
+    assert_eq!(back.y().value(), -2.25);
+    assert_eq!(back.z().value(), 3.0);
+
+    // Historical bare schema without unknown fields.
+    let legacy = r#"{"xyz":[0.0,1.0,0.0]}"#;
+    let unit: Vector<TestFrame, Meter> = serde_json::from_str(legacy).unwrap();
+    assert_eq!(unit.y().value(), 1.0);
+}
+
+#[test]
+fn f64_position_wire_format_with_and_without_params() {
+    let plain = Position::<TestCenter, TestFrame, Meter>::new(1.0, 2.0, 3.0);
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"xyz":[1.0,2.0,3.0]}"#
+    );
+
+    let params = CenterParams {
+        x: 10.0,
+        y: 20.0,
+        z: 30.0,
+    };
+    let with_params = Position::<ParameterizedCenter, TestFrame, Meter>::new_with_params(
+        params.clone(),
+        4.0,
+        5.0,
+        6.0,
+    );
+    let json = serde_json::to_string(&with_params).unwrap();
+    assert_eq!(
+        json,
+        r#"{"xyz":[4.0,5.0,6.0],"center_params":{"x":10.0,"y":20.0,"z":30.0}}"#
+    );
+    let back: Position<ParameterizedCenter, TestFrame, Meter> =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(back.center_params(), &params);
+}
+
+#[test]
+fn f32_position_with_params_round_trip() {
+    #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+    struct F32Params {
+        offset: f32,
+    }
+
+    #[derive(Debug, Copy, Clone)]
+    struct F32Center;
+
+    impl ReferenceCenter for F32Center {
+        type Params = F32Params;
+        fn center_name() -> &'static str {
+            "F32Center"
+        }
+    }
+
+    let pos = Position::<F32Center, TestFrame, Meter, f32>::new_with_params(
+        F32Params { offset: 1.25 },
+        0.5,
+        -1.0,
+        2.0,
+    );
+    let json = serde_json::to_string(&pos).unwrap();
+    assert_eq!(
+        json,
+        r#"{"xyz":[0.5,-1.0,2.0],"center_params":{"offset":1.25}}"#
+    );
+    let back: Position<F32Center, TestFrame, Meter, f32> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.x().value(), 0.5);
+    assert_eq!(back.center_params().offset, 1.25);
 }

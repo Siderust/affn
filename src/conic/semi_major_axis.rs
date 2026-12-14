@@ -3,7 +3,7 @@
 use core::marker::PhantomData;
 
 use qtty::length::LengthUnit;
-use qtty::units::Meter;
+use qtty::unit::Meter;
 use qtty::Quantity;
 
 use super::internal::{

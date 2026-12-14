@@ -29,7 +29,7 @@
 //! use affn::ellipsoidal::Position;
 //! use affn::frames::ReferenceFrame;
 //! use affn::centers::ReferenceCenter;
-//! use qtty::units::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
+//! use qtty::unit::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
 //!
 //! #[derive(Debug, Copy, Clone)]
 //! struct Geocentric;
@@ -54,7 +54,7 @@ use crate::frames::ReferenceFrame;
 use qtty::angular::Degrees;
 use qtty::length::LengthUnit;
 use qtty::length::Meters;
-use qtty::units::{Meter, Radian};
+use qtty::unit::{Meter, Radian};
 use qtty::Quantity;
 
 use core::marker::PhantomData;
@@ -365,7 +365,7 @@ where
     /// ```rust
     /// use affn::ellipsoidal::Position;
     /// use affn::centers::ReferenceCenter;
-    /// use qtty::units::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
+    /// use qtty::unit::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct Geocentric;
@@ -453,7 +453,7 @@ where
     /// ```rust
     /// use affn::ellipsoidal::Position;
     /// use affn::centers::ReferenceCenter;
-    /// use qtty::units::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
+    /// use qtty::unit::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct Geocentric;
@@ -613,7 +613,7 @@ mod tests {
     use qtty::angular::{Degrees, Radians};
     #[allow(unused_imports)]
     use qtty::length::{Kilometers, Meters};
-    use qtty::units::{Kilometer, Meter};
+    use qtty::unit::{Kilometer, Meter};
     use qtty::{DEG, M};
     #[derive(Debug, Copy, Clone, ReferenceFrame)]
     struct TestFrame;

@@ -1,6 +1,6 @@
 use affn::cartesian::Position;
 use affn::prelude::*;
-use affn::qtty::units::Meter;
+use affn::qtty::unit::Meter;
 #[derive(Debug, Copy, Clone, ReferenceFrame)]
 struct LocalFrame;
 

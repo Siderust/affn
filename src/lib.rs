@@ -83,7 +83,7 @@
 //! use affn::cartesian::{Position, Displacement};
 //! use affn::frames::ReferenceFrame;
 //! use affn::centers::ReferenceCenter;
-//! use affn::qtty::units::Kilometer;
+//! use affn::qtty::unit::Kilometer;
 //!
 //! // Define domain-specific types
 //! #[derive(Debug, Copy, Clone)]
@@ -114,7 +114,7 @@
 //! instance that `affn` was compiled against:
 //!
 //! ```rust
-//! use affn::qtty::units::Meter;
+//! use affn::qtty::unit::Meter;
 //! use affn::qtty::{Quantity, M};
 //! ```
 //!

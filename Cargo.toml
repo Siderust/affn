@@ -21,15 +21,21 @@ std = ["alloc", "qtty/std"]
 alloc = ["qtty/alloc"]
 serde = ["dep:serde", "alloc", "qtty/serde"]
 astro = ["qtty/astro"]
+scalar-rational = ["qtty/scalar-rational"]
 
 [dependencies]
 affn-derive = { version = "0.12.2", path = "affn-derive" }
-qtty = { version = "0.8", default-features = false, features = ["cross-unit-ops"] }
+qtty = { version = "0.9", default-features = false, features = ["cross-unit-ops"] }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
 
 [dev-dependencies]
 criterion = "0.8"
+num-rational = { version = "0.4", default-features = false }
 serde_json = "1.0"
+
+[[example]]
+name = "08_scalar_rational_affine"
+required-features = ["scalar-rational"]
 
 [[bench]]
 name = "rotation"

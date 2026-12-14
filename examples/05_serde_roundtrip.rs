@@ -1,9 +1,9 @@
 // Run with:
-//   cargo run --example serde_roundtrip --features serde
+//   cargo run --example 05_serde_roundtrip --features serde
 
 #[cfg(not(feature = "serde"))]
 fn main() {
-    eprintln!("This example requires the `serde` feature.\n\nRun:\n  cargo run --example serde_roundtrip --features serde");
+    eprintln!("This example requires the `serde` feature.\n\nRun:\n  cargo run --example 05_serde_roundtrip --features serde");
 }
 
 #[cfg(feature = "serde")]
@@ -11,7 +11,7 @@ fn main() {
     use affn::cartesian::{Direction as CartesianDirection, Position as CartesianPosition, Vector};
     use affn::centers::ReferenceCenter;
     use affn::frames::{ReferenceFrame, SphericalNaming};
-    use affn::qtty::units::{Kilometer, Meter};
+    use affn::qtty::unit::{Kilometer, Meter};
     use affn::qtty::{DEG, M};
     use affn::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
     #[derive(Debug, Copy, Clone, PartialEq)]

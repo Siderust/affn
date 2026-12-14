@@ -1,67 +1,72 @@
 //! 2D rotation operator.
 
-use qtty::angular::Radians;
-#[cfg(not(feature = "std"))]
-use qtty::Real;
+use crate::numerical::{self, NumericalError};
+use qtty::angular::Rad;
+use qtty::{Quantity, Real, Transcendental};
 
 /// A 2x2 rotation matrix for planar orientation transforms.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rotation2 {
-    m: [[f64; 2]; 2],
+pub struct Rotation2<S: Real = f64> {
+    m: [[S; 2]; 2],
 }
 
-impl Rotation2 {
+impl<S: Real> Rotation2<S> {
     /// The identity rotation.
     pub const IDENTITY: Self = Self {
-        m: [[1.0, 0.0], [0.0, 1.0]],
+        m: [[S::ONE, S::ZERO], [S::ZERO, S::ONE]],
     };
 
     /// Creates a rotation from finite row-major coefficients whose columns
-    /// are orthonormal and whose determinant is +1, within `1e-7`.
+    /// are orthonormal and whose determinant is +1, within a scalar-scaled
+    /// tolerance derived from the historical `f64` threshold of `1e-7`.
     /// The stored rotation uses the normalized first column and its
-    /// perpendicular, so its orthogonality residual is below `1e-12`.
+    /// perpendicular.
     #[inline]
-    pub fn from_matrix(m: [[f64; 2]; 2]) -> Result<Self, crate::NumericalError> {
-        const TOL: f64 = 1e-7;
+    pub fn from_matrix(m: [[S; 2]; 2]) -> Result<Self, NumericalError> {
+        let tol = numerical::tolerance::<S>(1e-7, 32.0);
         let [[a, b], [c, d]] = m;
         if ![a, b, c, d].iter().all(|value| value.is_finite()) {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let residuals = [
-            a * a + c * c - 1.0,
-            b * b + d * d - 1.0,
+            a * a + c * c - S::ONE,
+            b * b + d * d - S::ONE,
             a * b + c * d,
-            a * d - b * c - 1.0,
+            a * d - b * c - S::ONE,
         ];
-        if !residuals.iter().all(|value| value.abs() <= TOL) {
-            return Err(crate::NumericalError::InvalidRotation);
+        if !residuals.iter().all(|value| value.abs() <= tol) {
+            return Err(NumericalError::InvalidRotation);
         }
         Ok(Self::from_first_column(a, c))
     }
 
     #[inline]
-    fn from_first_column(c: f64, s: f64) -> Self {
+    fn from_first_column(c: S, s: S) -> Self {
         let squared_norm = c * c + s * s;
-        let (c, s) = if (squared_norm - 1.0).abs() > 16.0 * f64::EPSILON {
+        let renorm_tol = numerical::epsilon::<S>() * S::from_f64(16.0);
+        let (c, s) = if (squared_norm - S::ONE).abs() > renorm_tol {
             let norm = squared_norm.sqrt();
             (c / norm, s / norm)
         } else {
             (c, s)
         };
         Self {
-            m: [[c, -s], [s, c]],
+            m: [[c, numerical::negate(s)], [s, c]],
         }
     }
 
     /// Creates a 2D counter-clockwise rotation from a finite angle.
     #[inline]
-    pub fn new(angle: Radians) -> Result<Self, crate::NumericalError> {
+    pub fn new(angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    where
+        S: Transcendental,
+    {
         if !angle.value().is_finite() {
-            return Err(crate::NumericalError::NonFiniteInput);
+            return Err(NumericalError::NonFiniteInput);
         }
         let (s, c) = angle.sin_cos();
         Ok(Self {
-            m: [[c, -s], [s, c]],
+            m: [[c, numerical::negate(s)], [s, c]],
         })
     }
 
@@ -88,10 +93,10 @@ impl Rotation2 {
         *self * *other
     }
 
-    /// Applies this rotation to a raw `[f64; 2]` column vector.
+    /// Applies this rotation to a raw column vector.
     #[inline]
     #[must_use]
-    pub fn apply_array(&self, v: [f64; 2]) -> [f64; 2] {
+    pub fn apply_array(&self, v: [S; 2]) -> [S; 2] {
         [
             self.m[0][0] * v[0] + self.m[0][1] * v[1],
             self.m[1][0] * v[0] + self.m[1][1] * v[1],
@@ -101,18 +106,18 @@ impl Rotation2 {
     /// Returns the underlying row-major matrix.
     #[inline]
     #[must_use]
-    pub const fn as_matrix(&self) -> &[[f64; 2]; 2] {
+    pub const fn as_matrix(&self) -> &[[S; 2]; 2] {
         &self.m
     }
 }
 
-impl Default for Rotation2 {
+impl<S: Real> Default for Rotation2<S> {
     fn default() -> Self {
         Self::IDENTITY
     }
 }
 
-impl core::ops::Mul for Rotation2 {
+impl<S: Real> core::ops::Mul for Rotation2<S> {
     type Output = Self;
 
     #[inline]
@@ -122,26 +127,24 @@ impl core::ops::Mul for Rotation2 {
     }
 }
 
-forward_ref_binop! { impl Mul, mul for Rotation2, Rotation2 }
+forward_ref_binop! { impl[S: Real] Mul, mul for Rotation2<S>, Rotation2<S> }
 
-impl core::ops::Mul<[f64; 2]> for Rotation2 {
-    type Output = [f64; 2];
+impl<S: Real> core::ops::Mul<[S; 2]> for Rotation2<S> {
+    type Output = [S; 2];
 
     #[inline]
-    fn mul(self, rhs: [f64; 2]) -> Self::Output {
+    fn mul(self, rhs: [S; 2]) -> Self::Output {
         self.apply_array(rhs)
     }
 }
 
-forward_ref_binop! { impl Mul, mul for Rotation2, [f64; 2] }
+forward_ref_binop! { impl[S: Real] Mul, mul for Rotation2<S>, [S; 2] }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use core::f64::consts::{FRAC_PI_2, PI};
     use qtty::angular::Radians;
-    #[cfg(not(feature = "std"))]
-    use qtty::Real;
 
     fn approx_eq(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-12
@@ -173,6 +176,14 @@ mod tests {
     }
 
     #[test]
+    fn f32_rotation_preserves_scalar() {
+        let r = Rotation2::<f32>::new(Quantity::new(core::f32::consts::FRAC_PI_2)).unwrap();
+        let result = r.apply_array([1.0_f32, 0.0]);
+        assert!((result[0]).abs() < 1e-6);
+        assert!((result[1] - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn transpose_is_inverse() {
         let r = Rotation2::new(Radians::new(PI / 4.0)).unwrap();
         let rt = r.transpose();
@@ -198,7 +209,6 @@ mod tests {
         let r2 = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
         let combined = r1.compose(&r2);
         let result = combined.apply_array([1.0, 0.0]);
-        // 180° rotation → [-1, 0]
         assert!(approx_eq(result[0], -1.0));
         assert!(approx_eq(result[1], 0.0));
     }

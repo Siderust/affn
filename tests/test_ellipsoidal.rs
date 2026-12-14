@@ -23,7 +23,7 @@ use affn::prelude::*;
 use qtty::angular::{Degrees, Radians};
 #[allow(unused_imports)]
 use qtty::length::{Kilometers, Meters};
-use qtty::units::{Kilometer, Meter};
+use qtty::unit::{Kilometer, Meter};
 use qtty::{DEG, M};
 
 // =============================================================================

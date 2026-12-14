@@ -20,7 +20,7 @@
 //! use affn::spherical::Position;
 //! use affn::frames::ReferenceFrame;
 //! use affn::centers::ReferenceCenter;
-//! use qtty::units::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
+//! use qtty::unit::*; use qtty::{Quantity, M, KM, DEG, RAD, SEC}; use qtty::angular::{Degrees, Radians}; use qtty::length::{Meters, Kilometers};
 //!
 //! #[derive(Debug, Copy, Clone)]
 //! struct WorldFrame;
@@ -46,7 +46,7 @@ use crate::centers;
 use crate::frames;
 use qtty::angular::Degrees;
 use qtty::length::LengthUnit;
-use qtty::units::Radian;
+use qtty::unit::Radian;
 use qtty::Quantity;
 #[cfg(not(feature = "std"))]
 use qtty::Real;
@@ -136,7 +136,7 @@ where
         if let Err(error) = super::Direction::<F>::from_canonical(polar, azimuth) {
             return Err(error);
         }
-        crate::numerical::validate_radius(distance.value())
+        crate::numerical::validate_radius_f64(distance.value())
     }
 
     /// Returns the canonical polar angle.
@@ -358,7 +358,7 @@ mod tests {
     // Import the derives and traits
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use core::f64::consts::SQRT_2;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::{DEG, M};
 
     // Define test-specific frame and center

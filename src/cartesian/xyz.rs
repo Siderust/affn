@@ -17,13 +17,17 @@
 //!
 //! - Uses `#[repr(transparent)]` for zero-cost ABI compatibility with `[T; 3]`
 //! - All operations are `#[inline]` for optimal performance
-//! - Generic over the component type `T` (typically `f64` or `Quantity<U>`)
+//! - Generic over the component type `T` (typically a qtty scalar `S` or
+//!   `Quantity<U, S>`)
+//! - Raw-scalar helpers (`magnitude`, `dot`, `try_normalize`, ...) are
+//!   implemented for the real scalars `f32` and `f64`; quantity helpers are
+//!   generic over the scalar with the capability each operation needs
 //! - No external linear-algebra dependencies; all arithmetic is hand-coded
 
 use core::ops::{Add, Mul, Neg, Sub};
 
-#[cfg(not(feature = "std"))]
-use qtty::Real;
+use qtty::convert::ScalarUnitConvert;
+use qtty::{Real, Scalar};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -101,78 +105,147 @@ impl<T: Copy> XYZ<T> {
 }
 
 // =============================================================================
-// Arithmetic Operations for f64 components
+// Arithmetic Operations shared by every component type
 // =============================================================================
 
-impl XYZ<f64> {
-    /// The zero vector.
-    pub const ZERO: Self = Self::new(0.0, 0.0, 0.0);
-
-    /// Computes the Euclidean magnitude (length) of the vector.
-    #[inline]
-    pub fn magnitude(&self) -> f64 {
-        self.magnitude_squared().sqrt()
-    }
-
-    /// Computes the squared magnitude (avoids sqrt).
-    #[inline]
-    pub fn magnitude_squared(&self) -> f64 {
-        self.dot(self)
-    }
-
-    /// Computes the dot product with another vector.
-    #[inline]
-    pub fn dot(&self, other: &Self) -> f64 {
-        crate::components::dot(self.0, other.0)
-    }
-
-    /// Computes the cross product with another vector.
-    #[inline]
-    pub fn cross(&self, other: &Self) -> Self {
-        Self(crate::components::cross(self.0, other.0))
-    }
-
-    /// Returns the unit direction of any finite, nonzero vector.
-    /// The result has Euclidean norm one to within floating-point rounding.
-    #[inline]
-    pub fn try_normalize(&self) -> Result<Self, crate::NumericalError> {
-        crate::numerical::normalize(self.0).map(Self)
-    }
-
-    /// Returns a normalized version, assuming non-zero magnitude.
-    ///
-    /// # Safety
-    /// Caller must ensure the vector is non-zero.
-    #[inline]
-    pub fn normalize_unchecked(&self) -> Self {
-        let mag = self.magnitude();
-        Self(crate::components::divide(self.0, mag))
-    }
-
-    /// Scales the vector by a scalar factor.
-    #[inline]
-    pub fn scale(&self, factor: f64) -> Self {
-        Self(crate::components::scale(self.0, factor))
-    }
-
+impl<T: Copy + Add<Output = T>> XYZ<T> {
     /// Component-wise addition.
     #[inline]
     pub fn add(&self, other: &Self) -> Self {
         Self(crate::components::add(self.0, other.0))
     }
+}
 
+impl<T: Copy + Sub<Output = T>> XYZ<T> {
     /// Component-wise subtraction.
     #[inline]
     pub fn sub(&self, other: &Self) -> Self {
         Self(crate::components::sub(self.0, other.0))
     }
+}
 
+impl<T: Copy + Neg<Output = T>> XYZ<T> {
     /// Negates all components.
     #[inline]
     pub fn neg(&self) -> Self {
         Self(crate::components::neg(self.0))
     }
 }
+
+/// Crate-internal kernels for any real scalar, used by the semantic types.
+impl<S: Real> XYZ<S> {
+    #[inline]
+    pub(crate) fn raw_dot(&self, other: &Self) -> S {
+        crate::components::dot(self.0, other.0)
+    }
+
+    #[inline]
+    pub(crate) fn raw_norm(&self) -> S {
+        crate::components::norm(self.0)
+    }
+
+    #[inline]
+    pub(crate) fn raw_cross(&self, other: &Self) -> Self {
+        Self(crate::components::cross(self.0, other.0))
+    }
+
+    #[inline]
+    pub(crate) fn raw_try_normalize(&self) -> Result<Self, crate::NumericalError> {
+        crate::numerical::normalize(self.0).map(Self)
+    }
+
+    #[inline]
+    pub(crate) fn raw_normalize_unchecked(&self) -> Self {
+        Self(crate::components::divide(self.0, self.raw_norm()))
+    }
+
+    #[inline]
+    pub(crate) fn raw_scale(&self, factor: S) -> Self {
+        Self(crate::components::scale(self.0, factor))
+    }
+}
+
+// =============================================================================
+// Arithmetic Operations for real scalar components
+// =============================================================================
+
+macro_rules! impl_real_xyz {
+    ($($s:ty),* $(,)?) => {$(
+        impl XYZ<$s> {
+            /// The zero vector.
+            pub const ZERO: Self = Self::new(0.0, 0.0, 0.0);
+
+            /// Computes the Euclidean magnitude (length) of the vector.
+            #[inline]
+            pub fn magnitude(&self) -> $s {
+                self.raw_norm()
+            }
+
+            /// Computes the squared magnitude (avoids sqrt).
+            #[inline]
+            pub fn magnitude_squared(&self) -> $s {
+                self.raw_dot(self)
+            }
+
+            /// Computes the dot product with another vector.
+            #[inline]
+            pub fn dot(&self, other: &Self) -> $s {
+                self.raw_dot(other)
+            }
+
+            /// Computes the cross product with another vector.
+            #[inline]
+            pub fn cross(&self, other: &Self) -> Self {
+                self.raw_cross(other)
+            }
+
+            /// Returns the unit direction of any finite, nonzero vector.
+            /// The result has Euclidean norm one to within floating-point rounding.
+            #[inline]
+            pub fn try_normalize(&self) -> Result<Self, crate::NumericalError> {
+                self.raw_try_normalize()
+            }
+
+            /// Returns a normalized version, assuming non-zero magnitude.
+            ///
+            /// A zero or non-finite vector produces non-finite components.
+            #[inline]
+            pub fn normalize_unchecked(&self) -> Self {
+                self.raw_normalize_unchecked()
+            }
+
+            /// Scales the vector by a scalar factor.
+            #[inline]
+            pub fn scale(&self, factor: $s) -> Self {
+                Self(crate::components::scale(self.0, factor))
+            }
+        }
+
+        impl Mul<$s> for XYZ<$s> {
+            type Output = Self;
+
+            #[inline]
+            fn mul(self, scalar: $s) -> Self::Output {
+                Self(crate::components::scale(self.0, scalar))
+            }
+        }
+
+        forward_ref_binop! { impl Mul, mul for XYZ<$s>, $s }
+
+        impl Mul<XYZ<$s>> for $s {
+            type Output = XYZ<$s>;
+
+            #[inline]
+            fn mul(self, xyz: XYZ<$s>) -> Self::Output {
+                xyz.scale(self)
+            }
+        }
+
+        forward_ref_binop! { impl Mul, mul for $s, XYZ<$s> }
+    )*};
+}
+
+impl_real_xyz!(f32, f64);
 
 // =============================================================================
 // Operator Implementations
@@ -211,87 +284,53 @@ impl<T: Copy + Neg<Output = T>> Neg for XYZ<T> {
 
 forward_ref_unop! { impl[T] Neg, neg for XYZ<T> where (T: Copy + Neg<Output = T>,) }
 
-impl Mul<f64> for XYZ<f64> {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, scalar: f64) -> Self::Output {
-        Self(crate::components::scale(self.0, scalar))
-    }
-}
-
-forward_ref_binop! { impl Mul, mul for XYZ<f64>, f64 }
-
-impl Mul<XYZ<f64>> for f64 {
-    type Output = XYZ<f64>;
-
-    #[inline]
-    fn mul(self, xyz: XYZ<f64>) -> Self::Output {
-        xyz.scale(self)
-    }
-}
-
-forward_ref_binop! { impl Mul, mul for f64, XYZ<f64> }
-
 // =============================================================================
 // Quantity-aware operations
 // =============================================================================
 
-use qtty::{Quantity, Unit, UnitMul};
+use qtty::unit::UnitMul;
+use qtty::{Quantity, Unit};
 
-impl<U: Unit> XYZ<Quantity<U>> {
+impl<U: Unit, S: Scalar> XYZ<Quantity<U, S>> {
     /// The zero vector for this unit type.
     pub const ZERO: Self = Self::new(
-        Quantity::<U>::new(0.0),
-        Quantity::<U>::new(0.0),
-        Quantity::<U>::new(0.0),
+        Quantity::<U, S>::new(S::ZERO),
+        Quantity::<U, S>::new(S::ZERO),
+        Quantity::<U, S>::new(S::ZERO),
     );
 
-    /// Computes the Euclidean magnitude in the same unit.
+    /// Extracts the raw scalar values as an `XYZ<S>`.
     #[inline]
-    pub fn magnitude(&self) -> Quantity<U> {
-        Quantity::new(self.to_raw().magnitude())
+    pub fn to_raw(&self) -> XYZ<S> {
+        XYZ(self.0.map(Quantity::value))
     }
 
-    /// Extracts raw f64 values as an `XYZ<f64>`.
+    /// Creates from raw scalar values in unit `U`.
     #[inline]
-    pub fn to_raw(&self) -> XYZ<f64> {
-        XYZ::new(self.0[0].value(), self.0[1].value(), self.0[2].value())
-    }
-
-    /// Creates from raw f64 values.
-    #[inline]
-    pub fn from_raw(raw: XYZ<f64>) -> Self {
-        Self::new(
-            Quantity::new(raw.x()),
-            Quantity::new(raw.y()),
-            Quantity::new(raw.z()),
-        )
-    }
-
-    /// Component-wise addition.
-    #[inline]
-    pub fn add(&self, other: &Self) -> Self {
-        Self(crate::components::add(self.0, other.0))
-    }
-
-    /// Component-wise subtraction.
-    #[inline]
-    pub fn sub(&self, other: &Self) -> Self {
-        Self(crate::components::sub(self.0, other.0))
+    pub fn from_raw(raw: XYZ<S>) -> Self {
+        Self(raw.0.map(Quantity::new))
     }
 }
 
-impl<U: Unit + UnitMul<U>> XYZ<Quantity<U>> {
+impl<U: Unit, S: Real> XYZ<Quantity<U, S>> {
+    /// Computes the Euclidean magnitude in the same unit.
+    #[inline]
+    pub fn magnitude(&self) -> Quantity<U, S> {
+        Quantity::new(self.to_raw().raw_norm())
+    }
+}
+
+impl<U: Unit + UnitMul<U>, S: ScalarUnitConvert> XYZ<Quantity<U, S>> {
     /// Computes the squared magnitude as a typed quantity in unit `U·U`.
     ///
-    /// This relies on `qtty`'s squared-unit support: for any `U: UnitMul<U>`
-    /// the output unit is `<U as UnitMul<U>>::Output` (e.g. `Prod<Meter, Meter>`
-    /// for length). If you only need a raw `f64` for ordering or comparison,
-    /// use [`to_raw`](Self::to_raw) and [`XYZ<f64>::magnitude_squared`].
+    /// Products follow qtty's quantity multiplication contract: for any
+    /// `U: UnitMul<U>` the output unit is `<U as UnitMul<U>>::Output` (e.g.
+    /// `Prod<Meter, Meter>` for length), including any scale between `U·U` and
+    /// that unit. If you only need a raw value for ordering or comparison, use
+    /// [`to_raw`](Self::to_raw) and the raw-scalar `magnitude_squared`.
     #[inline]
-    pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output> {
-        Quantity::new(self.to_raw().magnitude_squared())
+    pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output, S> {
+        crate::components::dot_quantities(self.0, self.0)
     }
 }
 
@@ -327,13 +366,13 @@ impl_quantity_fmt_triplet! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qtty::units::Meter;
+    use qtty::unit::Meter;
     use qtty::{Quantity, M};
 
     #[test]
     fn test_xyz_basic_ops() {
         let a = XYZ::<f64>::new(1.0, 2.0, 3.0);
-        let b = XYZ::new(4.0, 5.0, 6.0);
+        let b = XYZ::<f64>::new(4.0, 5.0, 6.0);
 
         // Addition
         let sum = a + b;
@@ -356,7 +395,7 @@ mod tests {
 
     #[test]
     fn test_xyz_magnitude_and_normalize() {
-        let v = XYZ::new(3.0, 4.0, 0.0);
+        let v = XYZ::<f64>::new(3.0, 4.0, 0.0);
         assert!((v.magnitude() - 5.0).abs() < f64::EPSILON);
 
         let n = v.try_normalize().unwrap();
@@ -367,8 +406,8 @@ mod tests {
 
     #[test]
     fn test_xyz_dot_and_cross() {
-        let a = XYZ::new(1.0, 0.0, 0.0);
-        let b = XYZ::new(0.0, 1.0, 0.0);
+        let a = XYZ::<f64>::new(1.0, 0.0, 0.0);
+        let b = XYZ::<f64>::new(0.0, 1.0, 0.0);
 
         // Dot product of perpendicular vectors
         assert!(a.dot(&b).abs() < f64::EPSILON);
@@ -432,8 +471,8 @@ mod tests {
 
     #[test]
     fn test_xyz_f64_helpers_and_traits() {
-        let a = XYZ::new(1.0, -2.0, 3.5);
-        let b = XYZ::new(-4.0, 5.0, 6.0);
+        let a = XYZ::<f64>::new(1.0, -2.0, 3.5);
+        let b = XYZ::<f64>::new(-4.0, 5.0, 6.0);
 
         let mag_sq = a.magnitude_squared();
         assert!((mag_sq - (1.0 + 4.0 + 12.25)).abs() < f64::EPSILON);

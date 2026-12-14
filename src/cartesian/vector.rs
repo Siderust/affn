@@ -26,7 +26,7 @@
 //! ```rust
 //! use affn::cartesian::{Vector, Displacement, Velocity};
 //! use affn::frames::ReferenceFrame;
-//! use qtty::units::{Meter, Second};
+//! use qtty::unit::{Meter, Second};
 //! use qtty::Per;
 //!
 //! // Define a custom frame (astronomy frames are defined in downstream crates)
@@ -49,9 +49,11 @@
 
 use super::xyz::XYZ;
 use crate::frames::ReferenceFrame;
+use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::dimensionless::Ratio;
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Unit, UnitDiv, UnitMul};
+use qtty::unit::{UnitDiv, UnitMul};
+use qtty::{Quantity, Real, Scalar, Unit};
 
 use core::marker::PhantomData;
 use core::ops::{Add, Div, Mul, Neg, Sub};
@@ -64,15 +66,35 @@ use core::ops::{Add, Div, Mul, Neg, Sub};
 /// # Type Parameters
 /// - `F`: The reference frame (e.g., `ICRS`, `EclipticMeanJ2000`, `Equatorial`)
 /// - `U`: The unit (e.g., `AstronomicalUnit`, `Per<Kilometer, Second>`)
+/// - `S`: The qtty scalar representation (default `f64`)
+///
+/// # Scalar capabilities
+///
+/// Storage, access, addition, subtraction and scaling work for every qtty
+/// [`Scalar`]. Negation requires `S: Neg`. Dot and cross products and squared
+/// magnitudes require a scalar with a qtty unit-conversion kernel. Magnitudes,
+/// finiteness checks and normalization require a [`Real`] scalar:
+///
+/// ```compile_fail
+/// use affn::cartesian::Displacement;
+/// use affn::DeriveReferenceFrame as ReferenceFrame;
+/// use qtty::unit::Meter;
+///
+/// #[derive(Debug, Copy, Clone, ReferenceFrame)]
+/// struct Lab;
+///
+/// let v = Displacement::<Lab, Meter, i64>::new(3, 4, 0);
+/// let _ = v.normalize();
+/// ```
 ///
 /// # Zero-Cost Abstraction
 ///
 /// This type uses `#[repr(transparent)]` over the internal storage,
-/// ensuring no runtime overhead compared to raw `Vector3<Quantity<U>>`.
+/// ensuring no runtime overhead compared to raw `[Quantity<U, S>; 3]`.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
-pub struct Vector<F: ReferenceFrame, U: Unit> {
-    pub(in crate::cartesian) xyz: XYZ<Quantity<U>>,
+pub struct Vector<F: ReferenceFrame, U: Unit, S: Scalar = f64> {
+    pub(in crate::cartesian) xyz: XYZ<Quantity<U, S>>,
     _frame: PhantomData<F>,
 }
 
@@ -80,22 +102,22 @@ pub struct Vector<F: ReferenceFrame, U: Unit> {
 // Constructors
 // =============================================================================
 
-impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
     /// Creates a new vector from component values.
     ///
     /// # Arguments
-    /// - `x`, `y`, `z`: Component values (converted to `Quantity<U>`)
+    /// - `x`, `y`, `z`: Component values (converted to `Quantity<U, S>`)
     #[inline]
-    pub fn new<T: Into<Quantity<U>>>(x: T, y: T, z: T) -> Self {
+    pub fn new<T: Into<Quantity<U, S>>>(x: T, y: T, z: T) -> Self {
         Self {
             xyz: XYZ::new(x.into(), y.into(), z.into()),
             _frame: PhantomData,
         }
     }
 
-    /// Creates a vector from a `[Quantity<U>; 3]` array.
+    /// Creates a vector from a `[Quantity<U, S>; 3]` array.
     #[inline]
-    pub fn from_array(arr: [Quantity<U>; 3]) -> Self {
+    pub fn from_array(arr: [Quantity<U, S>; 3]) -> Self {
         Self {
             xyz: XYZ::from_array(arr),
             _frame: PhantomData,
@@ -104,7 +126,7 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 
     /// Creates a vector from the internal XYZ storage.
     #[inline]
-    pub(crate) fn from_xyz(xyz: XYZ<Quantity<U>>) -> Self {
+    pub(crate) fn from_xyz(xyz: XYZ<Quantity<U, S>>) -> Self {
         Self {
             xyz,
             _frame: PhantomData,
@@ -114,9 +136,9 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// The zero vector.
     pub const ZERO: Self = Self {
         xyz: XYZ::new(
-            Quantity::<U>::new(0.0),
-            Quantity::<U>::new(0.0),
-            Quantity::<U>::new(0.0),
+            Quantity::<U, S>::new(S::ZERO),
+            Quantity::<U, S>::new(S::ZERO),
+            Quantity::<U, S>::new(S::ZERO),
         ),
         _frame: PhantomData,
     };
@@ -126,28 +148,28 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 // Component Access
 // =============================================================================
 
-impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
     /// Returns the x-component.
     #[inline]
-    pub fn x(&self) -> Quantity<U> {
+    pub fn x(&self) -> Quantity<U, S> {
         self.xyz.x()
     }
 
     /// Returns the y-component.
     #[inline]
-    pub fn y(&self) -> Quantity<U> {
+    pub fn y(&self) -> Quantity<U, S> {
         self.xyz.y()
     }
 
     /// Returns the z-component.
     #[inline]
-    pub fn z(&self) -> Quantity<U> {
+    pub fn z(&self) -> Quantity<U, S> {
         self.xyz.z()
     }
 
-    /// Returns a reference to the underlying `[Quantity<U>; 3]` array.
+    /// Returns a reference to the underlying `[Quantity<U, S>; 3]` array.
     #[inline]
-    pub fn as_array(&self) -> &[Quantity<U>; 3] {
+    pub fn as_array(&self) -> &[Quantity<U, S>; 3] {
         self.xyz.as_array()
     }
 
@@ -156,10 +178,29 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// The frame is preserved and each component is converted independently
     /// via `qtty::Quantity::to`.
     #[inline]
-    pub fn to_unit<U2: Unit<Dim = U::Dim>>(&self) -> Vector<F, U2> {
+    pub fn to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(&self) -> Vector<F, U2, S>
+    where
+        S: Real,
+    {
         Vector::from_xyz(XYZ::from_array(crate::components::to_unit(
             *self.as_array(),
         )))
+    }
+
+    /// Converts this vector to another unit under qtty's exact conversion policy.
+    ///
+    /// Available for exact scalars as well as real ones. Fails with the
+    /// [`ConversionError`] of the first component whose converted value cannot
+    /// be represented exactly, for example `1 m` as an integer kilometre count.
+    #[inline]
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Vector<F, U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        crate::components::try_to_unit(*self.as_array())
+            .map(|xyz| Vector::from_xyz(XYZ::from_array(xyz)))
     }
 
     /// Reinterprets this vector as belonging to a different reference frame.
@@ -170,29 +211,31 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     /// The caller must establish that the components already use basis `F2`.
     /// This operation changes metadata only.
     #[inline]
-    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Vector<F2, U> {
-        Vector::new(self.x(), self.y(), self.z())
-    }
-}
-
-// =============================================================================
-// Vector Space Operations (for all units)
-// =============================================================================
-
-impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
-    /// Computes the Euclidean magnitude of the vector.
-    #[inline]
-    pub fn magnitude(&self) -> Quantity<U> {
-        self.xyz.magnitude()
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Vector<F2, U, S> {
+        Vector::from_xyz(self.xyz)
     }
 
-    /// Scales the vector by a scalar factor.
+    /// Scales the vector by a dimensionless scalar factor.
+    ///
+    /// Inherits qtty's `Quantity * S` contract for the scalar family.
     #[inline]
-    pub fn scale(&self, factor: f64) -> Self {
+    pub fn scale(&self, factor: S) -> Self {
         Self::from_xyz(XYZ::from_array(crate::components::scale(
             *self.as_array(),
             factor,
         )))
+    }
+}
+
+// =============================================================================
+// Real-scalar operations
+// =============================================================================
+
+impl<F: ReferenceFrame, U: Unit, S: Real> Vector<F, U, S> {
+    /// Computes the Euclidean magnitude of the vector.
+    #[inline]
+    pub fn magnitude(&self) -> Quantity<U, S> {
+        self.xyz.magnitude()
     }
 
     /// Returns whether all vector components are finite.
@@ -200,22 +243,28 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
     pub fn is_finite(&self) -> bool {
         self.x().value().is_finite() && self.y().value().is_finite() && self.z().value().is_finite()
     }
+}
 
+impl<F: ReferenceFrame, U: Unit, S: ScalarUnitConvert> Vector<F, U, S> {
     /// Divides this vector by a typed quantity, carrying the resulting unit in
     /// the output vector.
     ///
     /// This is the dimensional counterpart to [`scale`](Self::scale). It is an
     /// inherent method rather than a `/` operator so it can coexist with the
     /// established same-unit division operator that returns a dimensionless
-    /// ratio vector.
+    /// ratio vector. Each component follows qtty's quantity division contract.
     #[inline]
-    pub fn div_quantity<X>(&self, rhs: Quantity<X>) -> Vector<F, <U as UnitDiv<X>>::Output>
+    pub fn div_quantity<X>(&self, rhs: Quantity<X, S>) -> Vector<F, <U as UnitDiv<X>>::Output, S>
     where
         X: Unit,
         U: UnitDiv<X>,
         <U as UnitDiv<X>>::Output: Unit,
     {
-        Vector::<F, <U as UnitDiv<X>>::Output>::new(self.x() / rhs, self.y() / rhs, self.z() / rhs)
+        Vector::<F, <U as UnitDiv<X>>::Output, S>::new(
+            self.x() / rhs,
+            self.y() / rhs,
+            self.z() / rhs,
+        )
     }
 }
 
@@ -223,30 +272,34 @@ impl<F: ReferenceFrame, U: Unit> Vector<F, U> {
 // Squared-unit operations (require U: UnitMul<U>)
 // =============================================================================
 
-impl<F: ReferenceFrame, U: Unit + UnitMul<U>> Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U, S> {
     /// Computes the squared magnitude (avoids sqrt, useful for comparisons).
     ///
     /// Returns a quantity in the squared unit `U·U` (e.g. `m·m` for a
     /// length vector), produced by the [`UnitMul`] machinery in `qtty`.
     #[inline]
-    pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output> {
+    pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output, S> {
         self.xyz.magnitude_squared()
     }
 
     /// Computes the dot product with another vector.
     ///
-    /// Returns a quantity in the squared unit `U·U`.
+    /// Returns a quantity in the squared unit `U·U`. Products follow qtty's
+    /// quantity multiplication contract; exact scalars panic on an
+    /// unrepresentable product. For floating-point scalars,
+    /// [`try_dot`](Self::try_dot) reports non-finite intermediate results.
     #[inline]
-    pub fn dot(&self, other: &Self) -> Quantity<<U as UnitMul<U>>::Output> {
-        let s = self.xyz.to_raw().dot(&other.xyz.to_raw());
-        Quantity::new(s)
+    pub fn dot(&self, other: &Self) -> Quantity<<U as UnitMul<U>>::Output, S> {
+        crate::components::dot_quantities(*self.as_array(), *other.as_array())
     }
 
     /// Computes the cross product with another vector.
     ///
     /// Returns a vector whose components are in the squared unit `U·U`.
+    /// Intermediate products inherit qtty's unchecked `Quantity` multiplication;
+    /// exact-scalar overflow follows the primitive arithmetic contract.
     #[inline]
-    pub fn cross(&self, other: &Self) -> Vector<F, <U as UnitMul<U>>::Output> {
+    pub fn cross(&self, other: &Self) -> Vector<F, <U as UnitMul<U>>::Output, S> {
         Vector::from_xyz(XYZ::from_array(crate::components::cross(
             *self.as_array(),
             *other.as_array(),
@@ -254,11 +307,40 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>> Vector<F, U> {
     }
 }
 
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vector<F, U, S> {
+    /// Computes the dot product, reporting unrepresentable results.
+    ///
+    /// Restricted to [`Real`] scalars so overflow is observable as a
+    /// non-finite running sum (qtty 0.9 has no checked quantity addition).
+    /// Non-finite components return
+    /// [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput).
+    /// Product overflow or a non-finite sum return
+    /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange).
+    ///
+    /// ```compile_fail
+    /// use affn::cartesian::Vector;
+    /// use affn::DeriveReferenceFrame as ReferenceFrame;
+    /// use qtty::unit::Meter;
+    /// #[derive(Debug, Copy, Clone, ReferenceFrame)]
+    /// struct Lab;
+    /// let a = Vector::<Lab, Meter, i64>::new(1, 2, 3);
+    /// let b = Vector::<Lab, Meter, i64>::new(4, 5, 6);
+    /// let _ = a.try_dot(&b);
+    /// ```
+    #[inline]
+    pub fn try_dot(
+        &self,
+        other: &Self,
+    ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, crate::NumericalError> {
+        crate::components::try_dot_quantities(*self.as_array(), *other.as_array())
+    }
+}
+
 // =============================================================================
 // Length-Specific Operations (only for LengthUnit)
 // =============================================================================
 
-impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
+impl<F: ReferenceFrame, U: LengthUnit, S: Real> Vector<F, U, S> {
     /// Normalizes this vector to a unit direction.
     ///
     /// Returns an error for zero or non-finite components.
@@ -267,7 +349,7 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     /// ```rust
     /// use affn::cartesian::Displacement;
     /// use affn::frames::ReferenceFrame;
-    /// use qtty::units::Meter;
+    /// use qtty::unit::Meter;
     ///
     /// #[derive(Debug, Copy, Clone)]
     /// struct MyFrame;
@@ -280,10 +362,10 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
     /// // dir is now a unit Direction<MyFrame>
     /// ```
     #[inline]
-    pub fn normalize(&self) -> Result<super::Direction<F>, crate::NumericalError> {
+    pub fn normalize(&self) -> Result<super::Direction<F, S>, crate::NumericalError> {
         self.xyz
             .to_raw()
-            .try_normalize()
+            .raw_try_normalize()
             .map(super::Direction::from_xyz_unchecked)
     }
 }
@@ -292,7 +374,7 @@ impl<F: ReferenceFrame, U: LengthUnit> Vector<F, U> {
 // Operator Implementations
 // =============================================================================
 
-impl<F: ReferenceFrame, U: Unit> Add for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Add for Vector<F, U, S> {
     type Output = Self;
 
     /// Vector + Vector -> Vector
@@ -302,9 +384,9 @@ impl<F: ReferenceFrame, U: Unit> Add for Vector<F, U> {
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Add, add for Vector<F, U>, Vector<F, U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Scalar] Add, add for Vector<F, U, S>, Vector<F, U, S> }
 
-impl<F: ReferenceFrame, U: Unit> Sub for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> Sub for Vector<F, U, S> {
     type Output = Self;
 
     /// Vector - Vector -> Vector
@@ -314,9 +396,9 @@ impl<F: ReferenceFrame, U: Unit> Sub for Vector<F, U> {
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Sub, sub for Vector<F, U>, Vector<F, U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Scalar] Sub, sub for Vector<F, U, S>, Vector<F, U, S> }
 
-impl<F: ReferenceFrame, U: Unit> Neg for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar + Neg<Output = S>> Neg for Vector<F, U, S> {
     type Output = Self;
 
     #[inline]
@@ -325,38 +407,45 @@ impl<F: ReferenceFrame, U: Unit> Neg for Vector<F, U> {
     }
 }
 
-forward_ref_unop! { impl[F: ReferenceFrame, U: Unit] Neg, neg for Vector<F, U> }
+forward_ref_unop! { impl[F: ReferenceFrame, U: Unit, S: Scalar + Neg<Output = S>] Neg, neg for Vector<F, U, S> }
 
 // =============================================================================
-// Dimensional Operations: Vector<F, U> * Quantity<X> and / Quantity<X>
+// Dimensional Operations: Vector<F, U, S> * Quantity<X, S> and / Quantity<U, S>
 // =============================================================================
 
-impl<F, U, X> Mul<Quantity<X>> for Vector<F, U>
+impl<F, U, X, S> Mul<Quantity<X, S>> for Vector<F, U, S>
 where
     F: ReferenceFrame,
     U: Unit + UnitMul<X>,
     X: Unit,
+    S: ScalarUnitConvert,
 {
-    type Output = Vector<F, <U as UnitMul<X>>::Output>;
+    type Output = Vector<F, <U as UnitMul<X>>::Output, S>;
 
     /// Multiplies every component by a typed quantity.
     #[inline]
-    fn mul(self, rhs: Quantity<X>) -> Self::Output {
-        Vector::<F, <U as UnitMul<X>>::Output>::new(self.x() * rhs, self.y() * rhs, self.z() * rhs)
+    fn mul(self, rhs: Quantity<X, S>) -> Self::Output {
+        Vector::<F, <U as UnitMul<X>>::Output, S>::new(
+            self.x() * rhs,
+            self.y() * rhs,
+            self.z() * rhs,
+        )
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit + UnitMul<X>, X: Unit] Mul, mul for Vector<F, U>, Quantity<X> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit + UnitMul<X>, X: Unit, S: ScalarUnitConvert] Mul, mul for Vector<F, U, S>, Quantity<X, S> }
 
-impl<F: ReferenceFrame, U: Unit> Div<Quantity<U>> for Vector<F, U> {
-    type Output = Vector<F, Ratio>;
+impl<F: ReferenceFrame, U: Unit, S: Real> Div<Quantity<U, S>> for Vector<F, U, S> {
+    type Output = Vector<F, Ratio, S>;
 
     /// Divides each component by a scalar with the same unit, producing a
     /// dimensionless vector (e.g. beta = v/c for aberration).
+    ///
+    /// Restricted to real scalars so integer storage is never truncated.
     #[inline]
-    fn div(self, rhs: Quantity<U>) -> Vector<F, Ratio> {
+    fn div(self, rhs: Quantity<U, S>) -> Vector<F, Ratio, S> {
         let c = rhs.value();
-        Vector::<F, Ratio>::new(
+        Vector::<F, Ratio, S>::new(
             Quantity::new(self.x().value() / c),
             Quantity::new(self.y().value() / c),
             Quantity::new(self.z().value() / c),
@@ -364,13 +453,13 @@ impl<F: ReferenceFrame, U: Unit> Div<Quantity<U>> for Vector<F, U> {
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: Unit] Div, div for Vector<F, U>, Quantity<U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: Unit, S: Real] Div, div for Vector<F, U, S>, Quantity<U, S> }
 
 // =============================================================================
 // PartialEq
 // =============================================================================
 
-impl<F: ReferenceFrame, U: Unit> PartialEq for Vector<F, U> {
+impl<F: ReferenceFrame, U: Unit, S: Scalar> PartialEq for Vector<F, U, S> {
     fn eq(&self, other: &Self) -> bool {
         self.xyz == other.xyz
     }
@@ -381,12 +470,13 @@ impl<F: ReferenceFrame, U: Unit> PartialEq for Vector<F, U> {
 // =============================================================================
 
 impl_quantity_fmt_triplet! {
-    impl[F, U] for Vector<F, U>
+    impl[F, U, S] for Vector<F, U, S>
     where {
         F: ReferenceFrame,
         U: Unit,
+        S: Scalar,
     },
-    fmt_each: { Quantity<U>, },
+    fmt_each: { Quantity<U, S>, },
     |this, f, FmtOne| {
         write!(f, "Vector<{}> X: ", F::frame_name())?;
         FmtOne::fmt(&this.x(), f)?;
@@ -403,29 +493,29 @@ impl_quantity_fmt_triplet! {
 
 /// A displacement vector (free vector with length unit).
 ///
-/// This is a semantic alias for [`Vector<F, U>`] where `U` is a length unit.
+/// This is a semantic alias for [`Vector<F, U, S>`] where `U` is a length unit.
 /// Displacements represent directed distances in space.
-pub type Displacement<F, U> = Vector<F, U>;
+pub type Displacement<F, U, S = f64> = Vector<F, U, S>;
 
 /// A velocity vector (free vector with velocity unit).
 ///
-/// This is a semantic alias for [`Vector<F, U>`] where `U` is a velocity unit.
+/// This is a semantic alias for [`Vector<F, U, S>`] where `U` is a velocity unit.
 /// Velocities represent rates of change of position.
-pub type Velocity<F, U> = Vector<F, U>;
+pub type Velocity<F, U, S = f64> = Vector<F, U, S>;
 
 /// An acceleration vector (free vector with acceleration unit).
 ///
-/// This is a semantic alias for [`Vector<F, U>`] where `U` is an acceleration
+/// This is a semantic alias for [`Vector<F, U, S>`] where `U` is an acceleration
 /// unit (e.g. `Per<Per<Kilometer, Second>, Second>`).
 /// Accelerations represent the second time-derivative of position.
-pub type Acceleration<F, U> = Vector<F, U>;
+pub type Acceleration<F, U, S = f64> = Vector<F, U, S>;
 
 /// A force vector (free vector with force unit).
 ///
-/// This is a semantic alias for [`Vector<F, U>`] where `U` is a force unit
+/// This is a semantic alias for [`Vector<F, U, S>`] where `U` is a force unit
 /// (e.g. `Newton`, `Kilonewton`).
 /// Forces represent the physical cause of acceleration via Newton's second law.
-pub type Force<F, U> = Vector<F, U>;
+pub type Force<F, U, S = f64> = Vector<F, U, S>;
 
 // =============================================================================
 // Tests
@@ -436,7 +526,7 @@ mod tests {
     use super::*;
     // Import the derive
     use crate::DeriveReferenceFrame as ReferenceFrame;
-    use qtty::units::{Kilometer, Meter, Second};
+    use qtty::unit::{Kilometer, Meter, Second};
     use qtty::{Per, Quantity};
 
     // Define a test frame using the macro
