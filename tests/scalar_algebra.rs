@@ -52,3 +52,24 @@ fn inner_product_uses_qtty_product_unit_and_reports_overflow() {
         Err(affn::NumericalError::NonFiniteInput)
     );
 }
+
+#[test]
+fn integer_affine_add_sub_preserves_values() {
+    let a = Point2::<(), Meter, i32>::from_values([10, -20]);
+    let d = Vector2::<(), Meter, i32>::from_values([3, 4]);
+    let b = a + d;
+    assert_eq!(b.x().value(), 13);
+    assert_eq!(b.y().value(), -16);
+    let back: Vector2<(), Meter, i32> = b - a;
+    assert_eq!(back, d);
+}
+
+#[test]
+fn try_to_unit_rejects_inexact_integer_conversion() {
+    let meters = Vector2::<(), Meter, i32>::from_values([1500, 0]);
+    assert!(meters.try_to_unit::<Kilometer>().is_err());
+    let exact = Vector2::<(), Meter, i32>::from_values([2000, 1000]);
+    let km = exact.try_to_unit::<Kilometer>().unwrap();
+    assert_eq!(km.x().value(), 2);
+    assert_eq!(km.y().value(), 1);
+}

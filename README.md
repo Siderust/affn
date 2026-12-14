@@ -38,6 +38,9 @@ Prefer `affn::qtty` when exchanging values with `affn` APIs. Re-exporting does *
 | default (`std`) | Full API, including interpolation and `std::error::Error` |
 | `alloc` only | Heap-backed interpolation + `serde`; no `std` |
 | neither | Pure `core` geometry (no heap) |
+| `scalar-rational` | Exact `Rational32` / `Rational64` scalars via qtty |
+| `serde` | Serde support (implies `alloc`) |
+| `astro` | Optional astronomical frame catalogue |
 
 Choose the command for your target:
 
@@ -50,6 +53,9 @@ cargo add affn --no-default-features --features alloc
 
 # pure no_std (core only)
 cargo add affn --no-default-features
+
+# rational scalars
+cargo add affn --features scalar-rational
 ```
 
 The optional `serde` feature implies `alloc`.
@@ -104,11 +110,45 @@ let c = a + d;
 assert!((c.y().value() - 4.0).abs() < 1e-12);
 ```
 
+## Scalar representations
+
+Affine algebra, Cartesian geometry and planar geometry accept a trailing qtty
+scalar parameter that defaults to `f64`. Storage and affine `+`/`-` work for
+every qtty [`Scalar`](https://docs.rs/qtty); magnitude and normalization require
+[`Real`](https://docs.rs/qtty); trigonometric constructions require
+[`Transcendental`](https://docs.rs/qtty). Exact scalars use `try_to_unit` for
+unit conversion. See [doc/scalar-algebra.md](doc/scalar-algebra.md) for the
+capability matrix, error contracts and migration notes.
+
+```rust
+use affn::cartesian::{Displacement, Position};
+use affn::qtty::unit::Meter;
+use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
+
+#[derive(Debug, Copy, Clone, ReferenceFrame)]
+struct World;
+#[derive(Debug, Copy, Clone, ReferenceCenter)]
+struct Origin;
+
+let _p = Position::<Origin, World, Meter, f32>::new(1.0, 2.0, 3.0);
+let _d = Displacement::<World, Meter, i64>::new(1, -2, 0);
+```
+
+Examples:
+
+- `examples/basic_cartesian.rs` — default `f64`
+- `examples/scalar_f32_geometry.rs` — compact `f32` storage
+- `examples/scalar_integer_cartesian.rs` — integer grids and exact conversions
+- `examples/scalar_rational_affine.rs` — rational arithmetic (`scalar-rational`)
+- `examples/scalar_fallible_units.rs` — `try_to_unit` contracts
+- `examples/scalar_capability_bounds.rs` — generic helpers bounded by capability
+- `examples/scalar_no_std_core.rs` — core-only public API shape
+
 ## Core Concepts
 
-- `Position<C, F, U>`: an affine point (depends on both center and frame)
-- `Direction<F>`: a unit vector (frame-only, translation-invariant)
-- `Vector<F, U>` / `Displacement<F, U>` / `Velocity<F, U>`: free vectors (frame-only)
+- `Position<C, F, U, S = f64>`: an affine point (depends on both center and frame)
+- `Direction<F, S = f64>`: a unit vector (frame-only, translation-invariant; `S: Real`)
+- `Vector<F, U, S = f64>` / `Displacement` / `Velocity`: free vectors (frame-only)
 - `EllipsoidalPosition<C, F, U>`: geodetic longitude/latitude/height on an ellipsoid-aware frame
 - `PeriapsisParam<U>` / `SemiMajorAxisParam<U>`: conic shapes classified by eccentricity
 - `OrientedConic<S, F>`: oriented conic section generic over shape and reference frame
