@@ -1,6 +1,6 @@
 //! Memory-efficient Cartesian geometry with `f32` scalars.
 //!
-//! Run with: `cargo run --example scalar_f32_geometry`
+//! Run with: `cargo run --example 06_scalar_f32_geometry`
 
 use affn::cartesian::{Displacement, Position};
 use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};

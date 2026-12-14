@@ -1,6 +1,6 @@
 //! Integer Cartesian geometry for discrete grid work.
 //!
-//! Run with: `cargo run --example scalar_integer_cartesian`
+//! Run with: `cargo run --example 07_scalar_integer_cartesian`
 
 use affn::cartesian::{Displacement, Position};
 use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};

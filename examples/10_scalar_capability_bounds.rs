@@ -1,6 +1,6 @@
 //! Capability-constrained generic geometry helpers.
 //!
-//! Run with: `cargo run --example scalar_capability_bounds`
+//! Run with: `cargo run --example 10_scalar_capability_bounds`
 
 use affn::cartesian::Displacement;
 use affn::DeriveReferenceFrame as ReferenceFrame;

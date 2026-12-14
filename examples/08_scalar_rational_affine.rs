@@ -1,6 +1,6 @@
 //! Exact rational affine calculations.
 //!
-//! Run with: `cargo run --example scalar_rational_affine --features scalar-rational`
+//! Run with: `cargo run --example 08_scalar_rational_affine --features scalar-rational`
 
 use affn::cartesian::{Displacement, Position};
 use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};

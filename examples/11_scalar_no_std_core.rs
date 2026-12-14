@@ -3,7 +3,7 @@
 //! This example itself still builds under the host toolchain; it demonstrates
 //! the public APIs available with `--no-default-features`.
 //!
-//! Run with: `cargo run --example scalar_no_std_core --no-default-features`
+//! Run with: `cargo run --example 11_scalar_no_std_core --no-default-features`
 
 use affn::cartesian::{Displacement, Position};
 use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};

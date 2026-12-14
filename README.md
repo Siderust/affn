@@ -136,13 +136,13 @@ let _d = Displacement::<World, Meter, i64>::new(1, -2, 0);
 
 Examples:
 
-- `examples/basic_cartesian.rs` — default `f64`
-- `examples/scalar_f32_geometry.rs` — compact `f32` storage
-- `examples/scalar_integer_cartesian.rs` — integer grids and exact conversions
-- `examples/scalar_rational_affine.rs` — rational arithmetic (`scalar-rational`)
-- `examples/scalar_fallible_units.rs` — `try_to_unit` contracts
-- `examples/scalar_capability_bounds.rs` — generic helpers bounded by capability
-- `examples/scalar_no_std_core.rs` — core-only public API shape
+- `examples/01_basic_cartesian.rs` — default `f64`
+- `examples/06_scalar_f32_geometry.rs` — compact `f32` storage
+- `examples/07_scalar_integer_cartesian.rs` — integer grids and exact conversions
+- `examples/08_scalar_rational_affine.rs` — rational arithmetic (`scalar-rational`)
+- `examples/09_scalar_fallible_units.rs` — `try_to_unit` contracts
+- `examples/10_scalar_capability_bounds.rs` — generic helpers bounded by capability
+- `examples/11_scalar_no_std_core.rs` — core-only public API shape
 
 ## Core Concepts
 
@@ -203,9 +203,9 @@ assert_eq!(sma.kind(), ConicKind::Elliptic);
 assert_eq!(sma.orientation(), conic.orientation());
 ```
 
-For a fuller walkthrough, see the `conic_showcase` example:
+For a fuller walkthrough, see the `04_conic_showcase` example:
 
-- `cargo run --example conic_showcase`
+- `cargo run --example 04_conic_showcase`
 
 ## Feature Flags
 
@@ -382,11 +382,11 @@ Available built-ins include:
 
 Run the included examples:
 
-- `cargo run --example basic_cartesian`
-- `cargo run --example conic_showcase`
-- `cargo run --example parameterized_center`
-- `cargo run --example spherical_roundtrip`
-- `cargo run --example serde_roundtrip --features serde`
+- `cargo run --example 01_basic_cartesian`
+- `cargo run --example 04_conic_showcase`
+- `cargo run --example 02_parameterized_center`
+- `cargo run --example 03_spherical_roundtrip`
+- `cargo run --example 05_serde_roundtrip --features serde`
 
 ## Interpolation
 
@@ -425,7 +425,7 @@ Conic kind and error enums use their Serde variant representations.
 Standalone unit frame, ellipsoid and conic-kind markers use Serde unit
 representations. AFFN provides no built-in self-describing geometry envelope.
 
-Run the example with `cargo run --example serde_roundtrip --features serde`.
+Run the example with `cargo run --example 05_serde_roundtrip --features serde`.
 
 ## License
 

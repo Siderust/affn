@@ -1,6 +1,6 @@
 //! Explicit fallible unit conversions for exact scalars.
 //!
-//! Run with: `cargo run --example scalar_fallible_units`
+//! Run with: `cargo run --example 09_scalar_fallible_units`
 
 use affn::cartesian::Displacement;
 use affn::DeriveReferenceFrame as ReferenceFrame;

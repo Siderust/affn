@@ -1,9 +1,9 @@
 // Run with:
-//   cargo run --example serde_roundtrip --features serde
+//   cargo run --example 05_serde_roundtrip --features serde
 
 #[cfg(not(feature = "serde"))]
 fn main() {
-    eprintln!("This example requires the `serde` feature.\n\nRun:\n  cargo run --example serde_roundtrip --features serde");
+    eprintln!("This example requires the `serde` feature.\n\nRun:\n  cargo run --example 05_serde_roundtrip --features serde");
 }
 
 #[cfg(feature = "serde")]
