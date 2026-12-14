@@ -8,6 +8,7 @@ version = "0.12.2"
 dependencies = [
  "affn-derive",
  "criterion",
+ "num-rational",
  "qtty",
  "serde",
  "serde_json",
@@ -296,6 +297,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "num-integer"
+version = "0.1.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -386,6 +406,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a9671f05656a7d6b354950207e139ad45e0467771b7505cca3d8c62afdb23f7"
 dependencies = [
  "libm",
+ "num-rational",
  "qtty-derive",
  "serde",
  "typenum",

@@ -7,16 +7,20 @@
 //! let offset = Vector3::<(), Meter>::new(3.0, 4.0, 5.0);
 //! let _ = point + offset;
 //! ```
-//! Integer representations support typed storage and access. Arithmetic and unit
-//! conversion require a qtty real scalar.
+//! Every qtty [`Scalar`] supports storage, access and same-kind affine
+//! arithmetic. Negation additionally requires `S: Neg`, so unsigned storage
+//! cannot be negated:
 //!
 //! ```compile_fail
-//! use affn::algebra::Point2;
+//! use affn::algebra::Vector2;
 //! use qtty::unit::Meter;
-//! let point = Point2::<(), Meter, u32>::from_values([0, 1]);
-//! let _ = point - point;
+//! let offset = Vector2::<(), Meter, u32>::from_values([0, 1]);
+//! let _ = -offset;
 //! ```
 //!
+//! Integer addition and subtraction inherit qtty's `Quantity` semantics, which
+//! are Rust's primitive integer semantics: overflow panics in debug builds and
+//! wraps in release builds.
 //!
 //! ```compile_fail
 //! use affn::algebra::Point2;
@@ -48,6 +52,7 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::{Add, Neg, Sub};
 
+use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::unit::UnitMul;
 use qtty::{Quantity, Real, Scalar, Unit};
 
@@ -142,44 +147,53 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
     }
 
     /// Scales this vector by a dimensionless scalar.
+    ///
+    /// Inherits qtty's `Quantity * S` contract for the scalar family.
     #[inline]
     #[must_use]
-    pub fn scale(self, factor: S) -> Self
-    where
-        S: Real,
-    {
+    pub fn scale(self, factor: S) -> Self {
         Self::from_components(crate::components::scale(self.components, factor))
     }
 
     /// Computes the inner product in the product unit chosen by qtty.
     ///
-    /// Both vectors retain their scalar precision throughout the calculation.
-    /// Returns an error for non-finite inputs or if native multiplication and
-    /// accumulation yield a non-finite result. Intermediate overflow can
-    /// therefore fail even if the exact inner product would fit.
+    /// Products follow qtty's quantity multiplication contract, including any
+    /// scaling between the factor units and the product unit. Exact scalars
+    /// panic if a product is not representable; use [`Self::try_dot`] to
+    /// observe that failure.
+    #[inline]
+    #[must_use]
+    pub fn dot<V>(self, rhs: Vector<Sp, V, N, S>) -> Quantity<<U as UnitMul<V>>::Output, S>
+    where
+        S: ScalarUnitConvert,
+        V: Unit,
+        U: UnitMul<V>,
+    {
+        crate::components::dot_quantities(self.components, rhs.components)
+    }
+
+    /// Computes the inner product, reporting unrepresentable results.
+    ///
+    /// Returns [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput)
+    /// for NaN or infinite components. Each product uses
+    /// [`Quantity::try_mul`]; overflow, a nonzero product flushed to zero, or
+    /// exact precision loss maps to
+    /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange), as
+    /// does a non-finite floating-point sum. Intermediate overflow can
+    /// therefore fail even if the exact inner product would fit. qtty has no
+    /// checked addition, so exact-scalar accumulation inherits the primitive
+    /// `Add` contract.
     #[inline]
     pub fn try_dot<V>(
         self,
         rhs: Vector<Sp, V, N, S>,
     ) -> Result<Quantity<<U as UnitMul<V>>::Output, S>, crate::NumericalError>
     where
-        S: Real,
+        S: ScalarUnitConvert,
         V: Unit,
         U: UnitMul<V>,
     {
-        if !self.components.iter().all(|value| value.is_finite())
-            || !rhs.components.iter().all(|value| value.is_finite())
-        {
-            return Err(crate::NumericalError::NonFiniteInput);
-        }
-        let result = crate::components::dot(
-            self.components.map(Quantity::value),
-            rhs.components.map(Quantity::value),
-        );
-        if !result.is_finite() {
-            return Err(crate::NumericalError::OutOfRange);
-        }
-        Ok(Quantity::new(result))
+        crate::components::try_dot_quantities(self.components, rhs.components)
     }
 
     /// Converts this vector to another unit of the same dimension.
@@ -190,6 +204,21 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
         S: Real,
     {
         Vector::from_components(crate::components::to_unit(self.components))
+    }
+
+    /// Converts this vector to another unit under qtty's exact conversion policy.
+    ///
+    /// Available for every scalar with a qtty conversion kernel, including
+    /// exact scalars. Fails with the [`ConversionError`] of the first
+    /// component that cannot be represented exactly in `U2`.
+    #[inline]
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        self,
+    ) -> Result<Vector<Sp, U2, N, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        crate::components::try_to_unit(self.components).map(Vector::from_components)
     }
 }
 
@@ -247,6 +276,20 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Point<Sp, U, N, S> {
         S: Real,
     {
         Point::from_coordinates(crate::components::to_unit(self.coordinates))
+    }
+
+    /// Converts this point to another unit under qtty's exact conversion policy.
+    ///
+    /// Fails with the [`ConversionError`] of the first coordinate that cannot
+    /// be represented exactly in `U2`.
+    #[inline]
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        self,
+    ) -> Result<Point<Sp, U2, N, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        crate::components::try_to_unit(self.coordinates).map(Point::from_coordinates)
     }
 }
 
@@ -395,7 +438,7 @@ impl<Sp: Space, U: Unit, S: Scalar> Point3<Sp, U, S> {
     }
 }
 
-impl<Sp: Space, U: Unit, const N: usize, S: Real> Add for Vector<Sp, U, N, S> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Add for Vector<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
@@ -405,10 +448,10 @@ impl<Sp: Space, U: Unit, const N: usize, S: Real> Add for Vector<Sp, U, N, S> {
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize, S: Real] Add, add for Vector<Sp, U, N, S>, Vector<Sp, U, N, S>
+    impl[Sp: Space, U: Unit, const N: usize, S: Scalar] Add, add for Vector<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub for Vector<Sp, U, N, S> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Sub for Vector<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
@@ -418,10 +461,10 @@ impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub for Vector<Sp, U, N, S> {
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize, S: Real] Sub, sub for Vector<Sp, U, N, S>, Vector<Sp, U, N, S>
+    impl[Sp: Space, U: Unit, const N: usize, S: Scalar] Sub, sub for Vector<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize, S: Real + Neg<Output = S>> Neg for Vector<Sp, U, N, S> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar + Neg<Output = S>> Neg for Vector<Sp, U, N, S> {
     type Output = Self;
 
     #[inline]
@@ -431,10 +474,10 @@ impl<Sp: Space, U: Unit, const N: usize, S: Real + Neg<Output = S>> Neg for Vect
 }
 
 forward_ref_unop! {
-    impl[Sp: Space, U: Unit, const N: usize, S: Real + Neg<Output = S>] Neg, neg for Vector<Sp, U, N, S>
+    impl[Sp: Space, U: Unit, const N: usize, S: Scalar + Neg<Output = S>] Neg, neg for Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub for Point<Sp, U, N, S> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Sub for Point<Sp, U, N, S> {
     type Output = Vector<Sp, U, N, S>;
 
     #[inline]
@@ -444,10 +487,12 @@ impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub for Point<Sp, U, N, S> {
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize, S: Real] Sub, sub for Point<Sp, U, N, S>, Point<Sp, U, N, S>
+    impl[Sp: Space, U: Unit, const N: usize, S: Scalar] Sub, sub for Point<Sp, U, N, S>, Point<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize, S: Real> Add<Vector<Sp, U, N, S>> for Point<Sp, U, N, S> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Add<Vector<Sp, U, N, S>>
+    for Point<Sp, U, N, S>
+{
     type Output = Self;
 
     #[inline]
@@ -457,10 +502,12 @@ impl<Sp: Space, U: Unit, const N: usize, S: Real> Add<Vector<Sp, U, N, S>> for P
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize, S: Real] Add, add for Point<Sp, U, N, S>, Vector<Sp, U, N, S>
+    impl[Sp: Space, U: Unit, const N: usize, S: Scalar] Add, add for Point<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
-impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub<Vector<Sp, U, N, S>> for Point<Sp, U, N, S> {
+impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Sub<Vector<Sp, U, N, S>>
+    for Point<Sp, U, N, S>
+{
     type Output = Self;
 
     #[inline]
@@ -470,7 +517,7 @@ impl<Sp: Space, U: Unit, const N: usize, S: Real> Sub<Vector<Sp, U, N, S>> for P
 }
 
 forward_ref_binop! {
-    impl[Sp: Space, U: Unit, const N: usize, S: Real] Sub, sub for Point<Sp, U, N, S>, Vector<Sp, U, N, S>
+    impl[Sp: Space, U: Unit, const N: usize, S: Scalar] Sub, sub for Point<Sp, U, N, S>, Vector<Sp, U, N, S>
 }
 
 #[inline]

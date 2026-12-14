@@ -58,23 +58,23 @@ use super::vector::Displacement;
 use super::xyz::XYZ;
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
-use qtty::angular::Radians;
 use qtty::length::LengthUnit;
-use qtty::Quantity;
+use qtty::unit::Radian;
+use qtty::{Quantity, Real, Scalar, Transcendental};
 
 use core::marker::PhantomData;
 use core::ops::Mul;
 
-#[cfg(not(feature = "std"))]
-use qtty::Transcendental;
-
 /// A unit vector representing orientation in 3D space.
 ///
 /// Directions are frame-dependent but center-independent (free vectors).
-/// The internal storage is a `Vector3<f64>` with magnitude 1 (dimensionless).
+/// The internal storage is three dimensionless components with magnitude 1.
 ///
 /// # Type Parameters
 /// - `F`: The reference frame (e.g., `ICRS`, `EclipticMeanJ2000`, `Equatorial`)
+/// - `S`: The real scalar representation (`f64` by default, or `f32`).
+///   Exact scalars cannot represent normalized components and are rejected
+///   at compile time.
 ///
 /// # Invariants
 ///
@@ -83,15 +83,15 @@ use qtty::Transcendental;
 ///
 /// # Zero-Cost Abstraction
 ///
-/// This type is `#[repr(transparent)]` over `XYZ<f64>`, ensuring no runtime
-/// overhead compared to raw `Vector3<f64>`.
+/// This type is `#[repr(transparent)]` over `XYZ<S>`, ensuring no runtime
+/// overhead compared to raw `[S; 3]`.
 ///
 /// Applying a rotation normalizes the resulting components to remove residual
 /// norm error from the rotation matrix.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy)]
-pub struct Direction<F: ReferenceFrame> {
-    pub(in crate::cartesian) xyz: XYZ<f64>,
+pub struct Direction<F: ReferenceFrame, S: Real = f64> {
+    pub(in crate::cartesian) xyz: XYZ<S>,
     _frame: PhantomData<F>,
 }
 
@@ -99,7 +99,7 @@ pub struct Direction<F: ReferenceFrame> {
 // Constructors (Normalizing)
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Creates a direction from components, normalizing to unit length.
     ///
     /// Returns an error for zero or non-finite components.
@@ -120,15 +120,15 @@ impl<F: ReferenceFrame> Direction<F> {
     /// assert!((dir.y() - 0.8).abs() < 1e-12);
     /// ```
     #[inline]
-    pub fn new(x: f64, y: f64, z: f64) -> Result<Self, crate::NumericalError> {
+    pub fn new(x: S, y: S, z: S) -> Result<Self, crate::NumericalError> {
         XYZ::new(x, y, z)
-            .try_normalize()
+            .raw_try_normalize()
             .map(Self::from_xyz_unchecked)
     }
 
-    /// Creates a direction from a `[f64; 3]` array, normalizing to unit length.
+    /// Creates a direction from a `[S; 3]` array, normalizing to unit length.
     #[inline]
-    pub fn from_array(v: [f64; 3]) -> Result<Self, crate::NumericalError> {
+    pub fn from_array(v: [S; 3]) -> Result<Self, crate::NumericalError> {
         Self::new(v[0], v[1], v[2])
     }
 }
@@ -137,14 +137,13 @@ impl<F: ReferenceFrame> Direction<F> {
 // Unchecked Constructors (for internal use)
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Creates a direction from pre-normalized XYZ storage.
     ///
-    /// # Safety
     /// The caller must ensure `xyz` is already a unit vector (magnitude ≈ 1).
     /// No normalization is performed.
     #[inline]
-    pub(crate) fn from_xyz_unchecked(xyz: XYZ<f64>) -> Self {
+    pub(crate) fn from_xyz_unchecked(xyz: XYZ<S>) -> Self {
         Self {
             xyz,
             _frame: PhantomData,
@@ -153,10 +152,11 @@ impl<F: ReferenceFrame> Direction<F> {
 
     /// Creates a direction from raw components without normalization.
     ///
-    /// # Safety
-    /// The caller must ensure the components form a unit vector.
+    /// The caller must ensure the components form a unit vector. Used by tests
+    /// that deliberately construct invalid or drifting directions.
+    #[cfg(test)]
     #[inline]
-    pub(crate) fn new_unchecked(x: f64, y: f64, z: f64) -> Self {
+    pub(crate) fn new_unchecked(x: S, y: S, z: S) -> Self {
         Self::from_xyz_unchecked(XYZ::new(x, y, z))
     }
 }
@@ -165,12 +165,12 @@ impl<F: ReferenceFrame> Direction<F> {
 // Renormalization
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Restores the unit-norm invariant in place.
     /// An invalid input leaves the original components intact and returns an error.
     #[inline]
     pub fn renormalize(&mut self) -> Result<(), crate::NumericalError> {
-        self.xyz = self.xyz.try_normalize()?;
+        self.xyz = self.xyz.raw_try_normalize()?;
         Ok(())
     }
 
@@ -186,28 +186,28 @@ impl<F: ReferenceFrame> Direction<F> {
 // Component Access
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Returns the x-component.
     #[inline]
-    pub fn x(&self) -> f64 {
+    pub fn x(&self) -> S {
         self.xyz.x()
     }
 
     /// Returns the y-component.
     #[inline]
-    pub fn y(&self) -> f64 {
+    pub fn y(&self) -> S {
         self.xyz.y()
     }
 
     /// Returns the z-component.
     #[inline]
-    pub fn z(&self) -> f64 {
+    pub fn z(&self) -> S {
         self.xyz.z()
     }
 
-    /// Returns the components as a `[f64; 3]` array.
+    /// Returns the components as a `[S; 3]` array.
     #[inline]
-    pub fn as_array(&self) -> [f64; 3] {
+    pub fn as_array(&self) -> [S; 3] {
         *self.xyz.as_array()
     }
 
@@ -219,8 +219,8 @@ impl<F: ReferenceFrame> Direction<F> {
     /// The caller must establish that the components already use basis `F2`.
     /// This operation changes metadata only.
     #[inline]
-    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Direction<F2> {
-        Direction::new_unchecked(self.x(), self.y(), self.z())
+    pub fn relabel_frame_unchecked<F2: ReferenceFrame>(self) -> Direction<F2, S> {
+        Direction::from_xyz_unchecked(self.xyz)
     }
 }
 
@@ -228,7 +228,7 @@ impl<F: ReferenceFrame> Direction<F> {
 // Scaling: Direction * Length -> Vector
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Scales the direction by a length to produce a displacement vector.
     ///
     /// # Example
@@ -248,7 +248,7 @@ impl<F: ReferenceFrame> Direction<F> {
     /// assert!((vec.x().value() - 5.0).abs() < 1e-12);
     /// ```
     #[inline]
-    pub fn scale<U: LengthUnit>(&self, magnitude: Quantity<U>) -> Displacement<F, U> {
+    pub fn scale<U: LengthUnit>(&self, magnitude: Quantity<U, S>) -> Displacement<F, U, S> {
         Displacement::new(
             magnitude * self.x(),
             magnitude * self.y(),
@@ -261,8 +261,8 @@ impl<F: ReferenceFrame> Direction<F> {
     #[inline]
     pub fn position<C, U>(
         &self,
-        radius: Quantity<U>,
-    ) -> Result<super::Position<C, F, U>, crate::NumericalError>
+        radius: Quantity<U, S>,
+    ) -> Result<super::Position<C, F, U, S>, crate::NumericalError>
     where
         C: ReferenceCenter<Params = ()>,
         U: LengthUnit,
@@ -275,8 +275,8 @@ impl<F: ReferenceFrame> Direction<F> {
     pub fn position_with_params<C, U>(
         &self,
         center_params: C::Params,
-        radius: Quantity<U>,
-    ) -> Result<super::Position<C, F, U>, crate::NumericalError>
+        radius: Quantity<U, S>,
+    ) -> Result<super::Position<C, F, U, S>, crate::NumericalError>
     where
         C: ReferenceCenter,
         U: LengthUnit,
@@ -294,55 +294,56 @@ impl<F: ReferenceFrame> Direction<F> {
 }
 
 // =============================================================================
-// Operator: Direction * Quantity<U> -> Vector
+// Operator: Direction * Quantity<U, S> -> Vector
 // =============================================================================
 
-impl<F: ReferenceFrame, U: LengthUnit> Mul<Quantity<U>> for Direction<F> {
-    type Output = Displacement<F, U>;
+impl<F: ReferenceFrame, U: LengthUnit, S: Real> Mul<Quantity<U, S>> for Direction<F, S> {
+    type Output = Displacement<F, U, S>;
 
     #[inline]
-    fn mul(self, magnitude: Quantity<U>) -> Self::Output {
+    fn mul(self, magnitude: Quantity<U, S>) -> Self::Output {
         self.scale(magnitude)
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: LengthUnit] Mul, mul for Direction<F>, Quantity<U> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: LengthUnit, S: Real] Mul, mul for Direction<F, S>, Quantity<U, S> }
 
-impl<F: ReferenceFrame, U: LengthUnit> Mul<Direction<F>> for Quantity<U> {
-    type Output = Displacement<F, U>;
+impl<F: ReferenceFrame, U: LengthUnit, S: Real> Mul<Direction<F, S>> for Quantity<U, S> {
+    type Output = Displacement<F, U, S>;
 
     #[inline]
-    fn mul(self, dir: Direction<F>) -> Self::Output {
+    fn mul(self, dir: Direction<F, S>) -> Self::Output {
         dir.scale(self)
     }
 }
 
-forward_ref_binop! { impl[F: ReferenceFrame, U: LengthUnit] Mul, mul for Quantity<U>, Direction<F> }
+forward_ref_binop! { impl[F: ReferenceFrame, U: LengthUnit, S: Real] Mul, mul for Quantity<U, S>, Direction<F, S> }
 
 // =============================================================================
 // Geometric Operations
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Computes the dot product with another direction.
     ///
     /// Returns cosine of the angle between directions (range: -1 to 1).
     #[inline]
-    pub fn dot(&self, other: &Self) -> f64 {
-        self.xyz.dot(&other.xyz)
+    pub fn dot(&self, other: &Self) -> S {
+        self.xyz.raw_dot(&other.xyz)
     }
 
     /// Computes the cross product with another direction.
     ///
     /// The result is normalized if non-zero (perpendicular directions).
+    /// Directions whose cross product is shorter than the scalar's machine
+    /// epsilon are treated as parallel and return `None`.
     #[inline]
     pub fn cross(&self, other: &Self) -> Option<Self> {
-        let perpendicular = self.xyz.cross(&other.xyz);
-        // Keep the established near-parallel degeneracy threshold.
-        (perpendicular.magnitude() >= f64::EPSILON)
+        let perpendicular = self.xyz.raw_cross(&other.xyz);
+        (perpendicular.raw_norm() >= crate::numerical::epsilon::<S>())
             .then(|| {
                 perpendicular
-                    .try_normalize()
+                    .raw_try_normalize()
                     .ok()
                     .map(Self::from_xyz_unchecked)
             })
@@ -352,15 +353,19 @@ impl<F: ReferenceFrame> Direction<F> {
     /// Negates the direction (points in opposite direction).
     #[inline]
     pub fn negate(&self) -> Self {
-        Self::from_xyz_unchecked(self.xyz.neg())
+        Self::from_xyz_unchecked(XYZ(self.xyz.0.map(crate::numerical::negate)))
     }
+}
 
+impl<F: ReferenceFrame, S: Transcendental> Direction<F, S> {
     /// Returns the angle between this direction and another as a typed
-    /// [`Radians`] quantity.
+    /// radian quantity.
     #[inline]
-    pub fn angle_to(&self, other: &Self) -> Radians {
+    pub fn angle_to(&self, other: &Self) -> Quantity<Radian, S> {
+        let one = S::ONE;
+        let minus_one = S::ZERO - one;
         // Clamp to handle floating-point errors at extremes
-        Radians::new(self.dot(other).clamp(-1.0, 1.0).acos())
+        Quantity::new(Scalar::min(Scalar::max(self.dot(other), minus_one), one).acos())
     }
 }
 
@@ -375,6 +380,9 @@ impl<F: ReferenceFrame> Direction<F> {
     /// angles in degrees. Angles are canonicalized to:
     /// - polar in `[-90°, +90°]`
     /// - azimuth in `[0°, 360°)`
+    ///
+    /// Spherical coordinates are `f64`-only because qtty's angle
+    /// canonicalization is defined for `f64`.
     pub fn to_spherical(&self) -> crate::spherical::Direction<F> {
         let (_, polar, azimuth) =
             crate::spherical::xyz_to_spherical_angles(self.x(), self.y(), self.z());
@@ -387,7 +395,7 @@ impl<F: ReferenceFrame> Direction<F> {
 // =============================================================================
 
 #[cfg(feature = "alloc")]
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Returns a formatted string representation.
     pub fn display(&self) -> alloc::string::String {
         alloc::format!("{self}")
@@ -395,9 +403,9 @@ impl<F: ReferenceFrame> Direction<F> {
 }
 
 impl_quantity_fmt_triplet! {
-    impl[F] for Direction<F>
-    where { F: ReferenceFrame, },
-    fmt_each: {},
+    impl[F, S] for Direction<F, S>
+    where { F: ReferenceFrame, S: Real, },
+    fmt_each: { S, },
     |this, f, FmtOne| {
         write!(f, "Frame: {}, X: ", F::frame_name())?;
         FmtOne::fmt(&this.x(), f)?;

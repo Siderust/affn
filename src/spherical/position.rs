@@ -136,7 +136,7 @@ where
         if let Err(error) = super::Direction::<F>::from_canonical(polar, azimuth) {
             return Err(error);
         }
-        crate::numerical::validate_radius(distance.value())
+        crate::numerical::validate_radius_f64(distance.value())
     }
 
     /// Returns the canonical polar angle.
