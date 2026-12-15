@@ -7,7 +7,7 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use std::hint::black_box;
 use std::time::Duration;
 
-use affn::Rotation3;
+use affn::{AxisAngle, Rotation3, UnitQuaternion};
 use qtty::angular::Radians;
 
 fn bench_rotation_ops(c: &mut Criterion) {
@@ -310,10 +310,63 @@ fn bench_checked_geometry(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_rotation_representations(c: &mut Criterion) {
+    let mut group = c.benchmark_group("rotation_representations");
+    let axis = [1.0, -2.0, 3.0];
+    let angle = Radians::new(0.409_092_804);
+    let axis_angle = AxisAngle::try_new(axis, angle).unwrap();
+    let first = axis_angle.to_quaternion().unwrap();
+    let second = Rotation3::rz(Radians::new(1.234_567_890))
+        .unwrap()
+        .to_quaternion()
+        .unwrap();
+    let dcm = axis_angle.to_rotation();
+    let vector = [0.123_456_789, 0.987_654_321, 0.456_789_012];
+
+    group.bench_function("normalize_quaternion", |b| {
+        b.iter(|| UnitQuaternion::try_from_components(black_box([1.0, 2.0, -3.0, 4.0])).unwrap())
+    });
+    group.bench_function("axis_angle_to_quaternion", |b| {
+        b.iter(|| black_box(axis_angle).to_quaternion().unwrap())
+    });
+    group.bench_function("dcm_to_quaternion", |b| {
+        b.iter(|| black_box(dcm).to_quaternion().unwrap())
+    });
+    group.bench_function("quaternion_to_dcm", |b| {
+        b.iter(|| black_box(first).to_rotation())
+    });
+    group.bench_function("quaternion_compose", |b| {
+        b.iter(|| black_box(first).compose(&black_box(second)))
+    });
+    let step = AxisAngle::try_new([1.0, -2.0, 3.0], Radians::new(0.001))
+        .unwrap()
+        .to_quaternion()
+        .unwrap();
+    group.bench_function("quaternion_compose_chain_4096", |b| {
+        b.iter(|| {
+            let step = black_box(step);
+            let mut attitude = UnitQuaternion::IDENTITY;
+            for _ in 0..4096 {
+                attitude = step.compose(&attitude);
+            }
+            black_box(attitude)
+        })
+    });
+    group.bench_function("quaternion_convert_and_apply", |b| {
+        b.iter(|| {
+            black_box(first)
+                .to_rotation()
+                .apply_array(black_box(vector))
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_rotation_ops,
     bench_typed_rotation,
-    bench_checked_geometry
+    bench_checked_geometry,
+    bench_rotation_representations
 );
 criterion_main!(benches);

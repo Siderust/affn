@@ -1,5 +1,6 @@
 //! 3x3 rotation matrix operator.
 
+use super::{AxisAngle, UnitQuaternion};
 use crate::cartesian::xyz::XYZ;
 use crate::cartesian::Vector;
 use crate::frames::ReferenceFrame;
@@ -7,7 +8,7 @@ use crate::numerical::{self, NumericalError};
 use qtty::angular::Rad;
 use qtty::{Quantity, Real, Transcendental, Unit};
 
-/// A 3x3 rotation matrix for orientation transforms.
+/// A proper 3×3 rotation matrix (direction cosine matrix, or DCM).
 ///
 /// Internally stores row-major data as `[[S; 3]; 3]`.
 /// This is a pure mathematical operator with no frame semantics—
@@ -208,25 +209,135 @@ impl<S: Real> Rotation3<S> {
         &self.m
     }
 
-    /// Creates a rotation from an axis-angle representation (Rodrigues).
+    /// Actively rotates a free vector, preserving its frame, unit and scalar.
+    ///
+    /// Returns an error for non-finite input or non-finite arithmetic results.
+    pub fn try_apply_vec<F: ReferenceFrame, U: Unit>(
+        &self,
+        vector: Vector<F, U, S>,
+    ) -> Result<Vector<F, U, S>, NumericalError> {
+        Ok(Vector::from_array(
+            self.try_apply_components(*vector.as_array())?,
+        ))
+    }
+
+    pub(crate) fn try_apply_components<U: Unit>(
+        &self,
+        components: [Quantity<U, S>; 3],
+    ) -> Result<[Quantity<U, S>; 3], NumericalError> {
+        numerical::checked_apply(components.map(Quantity::value), |v| self.apply_array(v))
+            .map(|values| values.map(Quantity::new))
+    }
+
+    /// Extracts a scalar-first unit quaternion.
+    ///
+    /// Uses the largest component to condition the calculation at both zero
+    /// and half turns. Its largest component is positive, with ties resolved
+    /// in scalar-first order. Returns [`NumericalError::OutOfRange`] if a
+    /// nonzero rotation rounds to identity in the quaternion representation.
+    /// This can occur only in the scalar-component branch. In each other
+    /// branch a vector component is maximal and survives normalization.
+    /// In the scalar branch, the vector is the DCM skew scaled by a
+    /// bounded norm near four when its components underflow.
+    pub fn to_quaternion(&self) -> Result<UnitQuaternion<S>, NumericalError> {
+        let [[a, b, c], [d, e, f], [g, h, i]] = self.m;
+        let trace = a + e + i;
+        let skew = [h - f, c - g, d - b];
+
+        // Each candidate is proportional to the same unit quaternion.
+        // Choose the candidate whose diagonal coefficient is largest (≥ 1
+        // in exact arithmetic), so normalization is well conditioned.
+        let components = if trace >= a && trace >= e && trace >= i {
+            [S::ONE + trace, skew[0], skew[1], skew[2]]
+        } else if a >= e && a >= i {
+            [skew[0], S::ONE + a - e - i, b + d, c + g]
+        } else if e >= i {
+            [skew[1], b + d, S::ONE + e - a - i, f + h]
+        } else {
+            [skew[2], c + g, f + h, S::ONE + i - a - e]
+        };
+        UnitQuaternion::try_from_components(components)
+    }
+
+    /// Extracts the shortest axis-angle form, using +X at identity.
+    ///
+    /// Near identity, recovers the full angle directly from the DCM skew
+    /// part to avoid rounding through a subnormal quaternion half-angle.
+    /// Returns [`NumericalError::OutOfRange`] if the angle rounds to zero.
+    pub fn to_axis_angle(&self) -> Result<AxisAngle<S>, NumericalError>
+    where
+        S: Transcendental,
+    {
+        let [[a, b, c], [d, e, f], [g, h, i]] = self.m;
+        let skew = [h - f, c - g, d - b];
+        let scale = skew[0].abs().max(skew[1].abs()).max(skew[2].abs());
+        // trace > 1 implies |angle| < π/2 for a proper rotation, excluding
+        // half turns even when the skew vanishes. At this skew threshold,
+        // replacing asin(sin(angle)) by sin(angle) has O(epsilon²) relative
+        // error. The scaled evaluation rounds the full angle only once
+        // at subnormal precision.
+        if a + e + i > S::ONE && scale != S::ZERO && scale <= numerical::epsilon::<S>() {
+            let scaled = skew.map(|v| v / scale);
+            let norm = scaled
+                .into_iter()
+                .fold(S::ZERO, |sum, v| sum + v * v)
+                .sqrt();
+            let angle = scale * (norm / (S::ONE + S::ONE));
+            if angle == S::ZERO {
+                return Err(NumericalError::OutOfRange);
+            }
+            return Ok(AxisAngle::from_normalized(
+                scaled.map(|v| v / norm),
+                Quantity::new(angle),
+            ));
+        }
+        Ok(self.to_quaternion()?.to_axis_angle())
+    }
+
+    /// Creates a rotation from a finite axis and signed angle in radians.
+    ///
+    /// See [`AxisAngle::try_new`] for validation and identity conventions.
     #[inline]
     pub fn from_axis_angle(axis: [S; 3], angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
     where
         S: Transcendental,
     {
-        if !angle.value().is_finite() {
-            return Err(NumericalError::NonFiniteInput);
-        }
-        let [x, y, z] = crate::numerical::normalize(axis)?;
+        Ok(AxisAngle::try_new(axis, angle)?.to_rotation())
+    }
+
+    pub(super) fn from_normalized_axis_angle([x, y, z]: [S; 3], angle: Quantity<Rad, S>) -> Self
+    where
+        S: Transcendental,
+    {
         let (s, c) = angle.sin_cos();
-        let t = S::ONE - c;
-        Ok(Self {
+        // Recover 1 - cos(angle) without cancellation near identity.
+        let t = if c > S::ZERO {
+            s * s / (S::ONE + c)
+        } else {
+            S::ONE - c
+        };
+        Self {
             m: [
                 [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
                 [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
                 [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
             ],
-        })
+        }
+    }
+
+    pub(super) fn from_unit_quaternion(quaternion: UnitQuaternion<S>) -> Self {
+        let [w, x, y, z] = quaternion.components();
+        let two = S::ONE + S::ONE;
+        let (xx, yy, zz) = ((two * x) * x, (two * y) * y, (two * z) * z);
+        let (xy, xz, yz) = ((two * x) * y, (two * x) * z, (two * y) * z);
+        let (wx, wy, wz) = ((two * w) * x, (two * w) * y, (two * w) * z);
+        Self {
+            m: [
+                [S::ONE - (yy + zz), xy - wz, xz + wy],
+                [xy + wz, S::ONE - (xx + zz), yz - wx],
+                [xz - wy, yz + wx, S::ONE - (xx + yy)],
+            ],
+        }
     }
 
     #[inline]

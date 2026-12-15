@@ -12,7 +12,7 @@
 //!
 //! ## Operator Types
 //!
-//! - [`Rotation3`]: A 3x3 rotation matrix for pure orientation transforms.
+//! - [`Rotation3`], [`UnitQuaternion`], [`AxisAngle`]: Equivalent forms of proper 3D rotations.
 //! - [`Translation3`]: A translation vector for pure center shifts.
 //! - [`Isometry3`]: Combines rotation and translation for rigid body transforms.
 //!
@@ -44,6 +44,7 @@ mod isometry;
 mod isometry2;
 mod rotation;
 mod rotation2;
+mod rotation_repr;
 mod translation;
 mod translation2;
 
@@ -51,6 +52,7 @@ pub use isometry::Isometry3;
 pub use isometry2::Isometry2;
 pub use rotation::Rotation3;
 pub use rotation2::Rotation2;
+pub use rotation_repr::{AxisAngle, UnitQuaternion};
 pub use translation::Translation3;
 pub use translation2::Translation2;
 

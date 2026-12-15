@@ -222,7 +222,7 @@ pub use centers::{AffineCenter, NoCenter, ReferenceCenter};
 pub use frames::ReferenceFrame;
 
 // Re-export operators at crate level
-pub use ops::{Isometry3, Rotation3, Translation3};
+pub use ops::{AxisAngle, Isometry3, Rotation3, Translation3, UnitQuaternion};
 
 // Re-export concrete Position/Direction types for standalone usage
 pub use cartesian::{
@@ -277,7 +277,7 @@ pub mod prelude {
     pub use crate::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
 
     // Operators
-    pub use crate::ops::{Isometry3, Rotation3, Translation3};
+    pub use crate::ops::{AxisAngle, Isometry3, Rotation3, Translation3, UnitQuaternion};
 
     // Ellipsoidal coordinate type (always available)
     pub use crate::ellipsoidal::{GeodeticConvergenceError, Position as EllipsoidalPosition};
