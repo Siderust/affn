@@ -89,8 +89,7 @@ Angles stored in curvilinear coordinates use degrees. Angular separation of
 directions returns radians. Positions and vectors retain their unit and scalar
 through geometry operations. Ellipsoidal conversion takes an explicit
 destination length unit because the frame's ellipsoid fixes the physical scale.
-See the [scalar contract](doc/scalar-algebra.md) and
-[migration guide](doc/migration-public-geometry.md).
+See the [scalar contract](doc/scalar-algebra.md).
 
 ## Quick Start
 
