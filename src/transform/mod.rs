@@ -281,26 +281,36 @@ impl<From: ReferenceFrame, To: ReferenceFrame, S: Real> BasisChange<From, To, S>
         }
     }
 
+    /// Returns the coordinate matrix, whose columns are the source axes
+    /// expressed in the destination basis. Conversion to another representation
+    /// preserves these coefficients' mapping direction. Retain the frame tags
+    /// by applying the [`BasisChange`] itself to typed vectors.
+    #[must_use]
+    pub const fn rotation(&self) -> Rotation3<S> {
+        self.rotation
+    }
+
     /// Changes the basis of a free vector, preserving its physical unit.
     /// Moving-frame coordinate derivatives require additional kinematic terms.
+    ///
+    /// ```compile_fail
+    /// use affn::{cartesian::Vector, transform::BasisChange, DeriveReferenceFrame, Rotation3};
+    /// use affn::qtty::length::Meter;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Body;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Inertial;
+    /// let map = BasisChange::<Body, Inertial>::new(Rotation3::IDENTITY);
+    /// let vector = Vector::<Inertial, Meter>::new(1.0, 0.0, 0.0);
+    /// let _ = map.apply_vector(vector);
+    /// ```
     pub fn apply_vector<U: Unit>(
         self,
         vector: Vector<From, U, S>,
     ) -> Result<Vector<To, U, S>, crate::NumericalError> {
         Ok(Vector::from_array(
-            self.apply_components(*vector.as_array())?,
+            self.rotation.try_apply_components(*vector.as_array())?,
         ))
-    }
-
-    #[inline]
-    fn apply_components<U: Unit>(
-        &self,
-        components: [qtty::Quantity<U, S>; 3],
-    ) -> Result<[qtty::Quantity<U, S>; 3], crate::NumericalError> {
-        crate::numerical::checked_apply(components.map(qtty::Quantity::value), |input| {
-            self.rotation.apply_array(input)
-        })
-        .map(|values| values.map(qtty::Quantity::new))
     }
 
     /// Changes the basis of a unit direction.
@@ -631,7 +641,10 @@ where
     where
         C::Params: Clone,
     {
-        let coordinates = self.basis_change().apply_components(*pos.as_array())?;
+        let coordinates = self
+            .basis_change()
+            .rotation
+            .try_apply_components(*pos.as_array())?;
         Ok(Position::from_array(
             pos.center_params().clone(),
             coordinates,

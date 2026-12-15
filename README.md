@@ -282,6 +282,41 @@ Use `Rotation3::try_from_matrix` for external coefficients. A
 `BasisChange<From, To>` binds the coordinate map used for free vectors,
 directions, and rotational matrix or covariance congruence.
 
+### Rotation representations
+
+`Rotation3<S>` stores a direction cosine matrix (DCM) in row-major order.
+It acts on column vectors as `R v`. The external matrix constructor checks
+orthogonality and determinant +1 using `max(1e-7, 32 ε)`, where ε is the
+scalar's machine epsilon. It rejects reflections and corrects accepted
+matrices when their orthogonality residual exceeds `16 ε`.
+
+`UnitQuaternion<S>` stores finite unit components in scalar-first Hamilton
+order `[w, x, y, z]`. Its constructor scales and normalizes nonzero inputs.
+Both quaternion signs represent the same rotation. Use `rotation_eq` with
+a dimensionless component tolerance. Matrix extraction selects the largest
+quaternion component before normalization, which also conditions half turns.
+See [NASA's spacecraft attitude reference](https://ntrs.nasa.gov/api/citations/20250002787/downloads/20250002787.pdf#page=115).
+
+`AxisAngle<S>` normalizes a finite axis and accepts signed radians. Rotations
+obey the right-hand rule. An exactly zero angle uses +X. Extraction uses
+`atan2` and returns a shortest angle in `[0, π]`. Near identity, the axis
+depends on the accuracy of the small rotation components. At a half turn,
+either axis sign describes the same rotation, and the shortest-angle axis
+can flip across that boundary. Quaternion conversion can report a range
+error if the rotation is too small to encode in its vector part.
+
+Use `to_rotation`, `to_quaternion`, and `to_axis_angle` to convert between
+the supported forms. For active rotations, composition applies the right
+operand first and vector application preserves frame and unit. For passive
+coordinate maps, give `BasisChange<From, To>` a DCM whose columns are the
+source basis axes expressed in the destination basis. `map.then(next)`
+applies `map` first and checks the intermediate frame at compile time.
+
+All three forms support `f32` and `f64` in core-only builds and use no
+heap storage. Use `Rotation3::try_apply_vec` for checked DCM application.
+Quaternion and axis-angle vector application use that same checked kernel.
+
+
 ## Defining Custom Systems (Derive Macros)
 
 For zero-sized marker types, use the derive macros re-exported by the crate:
@@ -413,6 +448,8 @@ Run the included examples:
 - `cargo run --example 04_conic_showcase`
 - `cargo run --example 05_serde_roundtrip --features serde`
 - `cargo run --example 13_typed_trajectory_interpolation`
+- `cargo run --example 14_rotation_representations`
+- `cargo run --example 15_typed_frame_rotations`
 
 Examples 06–12 cover scalar capabilities, exact arithmetic and reference
 transforms. Enable `scalar-rational` for example 08.
