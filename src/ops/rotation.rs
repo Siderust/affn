@@ -235,6 +235,10 @@ impl<S: Real> Rotation3<S> {
     /// and half turns. Its largest component is positive, with ties resolved
     /// in scalar-first order. Returns [`NumericalError::OutOfRange`] if a
     /// nonzero rotation rounds to identity in the quaternion representation.
+    /// This can occur only in the scalar-component branch. In each other
+    /// branch a vector component is maximal and survives normalization.
+    /// In the scalar branch, the vector is the DCM skew scaled by a
+    /// bounded norm near four when its components underflow.
     pub fn to_quaternion(&self) -> Result<UnitQuaternion<S>, NumericalError> {
         let [[a, b, c], [d, e, f], [g, h, i]] = self.m;
         let trace = a + e + i;
@@ -257,35 +261,37 @@ impl<S: Real> Rotation3<S> {
 
     /// Extracts the shortest axis-angle form, using +X at identity.
     ///
-    /// For rotations too small to encode as quaternions, recover the angle
-    /// from the skew part of the DCM. Returns [`NumericalError::OutOfRange`]
-    /// if even the full angle rounds to zero.
+    /// Near identity, recovers the full angle directly from the DCM skew
+    /// part to avoid rounding through a subnormal quaternion half-angle.
+    /// Returns [`NumericalError::OutOfRange`] if the angle rounds to zero.
     pub fn to_axis_angle(&self) -> Result<AxisAngle<S>, NumericalError>
     where
         S: Transcendental,
     {
-        match self.to_quaternion() {
-            Ok(q) => Ok(q.to_axis_angle()),
-            Err(NumericalError::OutOfRange) => {
-                // In this subnormal regime acos loses the whole angle, and
-                // sin(angle) equals angle to working precision.
-                let [[_, b, c], [d, _, f], [g, h, _]] = self.m;
-                let skew = [h - f, c - g, d - b];
-                let axis = numerical::normalize(skew)?;
-                let scale = skew[0].abs().max(skew[1].abs()).max(skew[2].abs());
-                let norm = skew
-                    .map(|v| v / scale)
-                    .into_iter()
-                    .fold(S::ZERO, |sum, v| sum + v * v)
-                    .sqrt();
-                let angle = scale * (norm / (S::ONE + S::ONE));
-                if angle == S::ZERO {
-                    return Err(NumericalError::OutOfRange);
-                }
-                Ok(AxisAngle::from_normalized(axis, Quantity::new(angle)))
+        let [[a, b, c], [d, e, f], [g, h, i]] = self.m;
+        let skew = [h - f, c - g, d - b];
+        let scale = skew[0].abs().max(skew[1].abs()).max(skew[2].abs());
+        // trace > 1 implies |angle| < π/2 for a proper rotation, excluding
+        // half turns even when the skew vanishes. At this skew threshold,
+        // replacing asin(sin(angle)) by sin(angle) has O(epsilon²) relative
+        // error. The scaled evaluation rounds the full angle only once
+        // at subnormal precision.
+        if a + e + i > S::ONE && scale != S::ZERO && scale <= numerical::epsilon::<S>() {
+            let scaled = skew.map(|v| v / scale);
+            let norm = scaled
+                .into_iter()
+                .fold(S::ZERO, |sum, v| sum + v * v)
+                .sqrt();
+            let angle = scale * (norm / (S::ONE + S::ONE));
+            if angle == S::ZERO {
+                return Err(NumericalError::OutOfRange);
             }
-            Err(error) => Err(error),
+            return Ok(AxisAngle::from_normalized(
+                scaled.map(|v| v / norm),
+                Quantity::new(angle),
+            ));
         }
+        Ok(self.to_quaternion()?.to_axis_angle())
     }
 
     /// Creates a rotation from a finite axis and signed angle in radians.

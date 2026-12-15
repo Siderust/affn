@@ -338,6 +338,20 @@ fn bench_rotation_representations(c: &mut Criterion) {
     group.bench_function("quaternion_compose", |b| {
         b.iter(|| black_box(first).compose(&black_box(second)))
     });
+    let step = AxisAngle::try_new([1.0, -2.0, 3.0], Radians::new(0.001))
+        .unwrap()
+        .to_quaternion()
+        .unwrap();
+    group.bench_function("quaternion_compose_chain_4096", |b| {
+        b.iter(|| {
+            let step = black_box(step);
+            let mut attitude = UnitQuaternion::IDENTITY;
+            for _ in 0..4096 {
+                attitude = step.compose(&attitude);
+            }
+            black_box(attitude)
+        })
+    });
     group.bench_function("quaternion_convert_and_apply", |b| {
         b.iter(|| {
             black_box(first)

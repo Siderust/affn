@@ -74,8 +74,9 @@ impl<S: Real> UnitQuaternion<S> {
 
     /// Computes the Hamilton product, applying `other` before `self`.
     ///
-    /// Unit operands bound every intermediate. Renormalization with one
-    /// square root prevents norm drift over repeated products.
+    /// Unit operands bound every intermediate. Each product is normalized
+    /// with one square root, so norm error stays at working precision over
+    /// long chains. Orientation error can still accumulate from rounding.
     #[must_use]
     pub fn compose(&self, other: &Self) -> Self {
         let [w, x, y, z] = self.components;
@@ -101,7 +102,7 @@ impl<S: Real> UnitQuaternion<S> {
     /// Actively rotates a vector, preserving its frame, unit and scalar.
     ///
     /// Returns an error for non-finite inputs or non-finite arithmetic results.
-    pub fn apply_vec<F: ReferenceFrame, U: Unit>(
+    pub fn try_apply_vec<F: ReferenceFrame, U: Unit>(
         &self,
         vector: Vector<F, U, S>,
     ) -> Result<Vector<F, U, S>, NumericalError> {
@@ -109,6 +110,8 @@ impl<S: Real> UnitQuaternion<S> {
     }
 
     /// Extracts the shortest angle in `[0, π]` radians using `atan2`.
+    /// Near identity, recovers the full angle before rounding subnormal
+    /// results.
     ///
     /// Identity uses +X. When the scalar component is zero, the first nonzero
     /// axis component is positive. Both quaternion signs yield the same
@@ -133,7 +136,14 @@ impl<S: Real> UnitQuaternion<S> {
         };
         let scaled = vector.map(|v| v / scale);
         let norm = scaled.iter().fold(S::ZERO, |sum, &v| sum + v * v).sqrt();
-        let angle = (S::ONE + S::ONE) * (scale * norm).atan2(w.abs());
+        let two = S::ONE + S::ONE;
+        let angle = if scale <= numerical::epsilon::<S>() {
+            // Unit norm implies |w| = 1 + O(epsilon²) here. Apply the
+            // factor of two before rounding the subnormal vector norm.
+            scale * (two * norm)
+        } else {
+            two * (scale * norm).atan2(w.abs())
+        };
         AxisAngle::from_normalized(scaled.map(|v| sign * v / norm), Quantity::new(angle))
     }
 }
@@ -206,9 +216,17 @@ impl<S: Transcendental> AxisAngle<S> {
     /// Returns [`NumericalError::OutOfRange`] if a nonzero angle is too small
     /// to encode in the quaternion's vector part.
     pub fn to_quaternion(&self) -> Result<UnitQuaternion<S>, NumericalError> {
-        let half_angle = self.angle.value() / (S::ONE + S::ONE);
-        let (sin, cos) = half_angle.sin_cos();
-        let [x, y, z] = self.axis.map(|v| v * sin);
+        let angle = self.angle.value();
+        let two = S::ONE + S::ONE;
+        let (vector, cos) = if angle.abs() <= numerical::epsilon::<S>() {
+            // sin(angle / 2) differs from angle / 2 by O(epsilon²)
+            // relatively. Round each component at its final scale.
+            (self.axis.map(|v| (v / two) * angle), S::ONE)
+        } else {
+            let (sin, cos) = (angle / two).sin_cos();
+            (self.axis.map(|v| v * sin), cos)
+        };
+        let [x, y, z] = vector;
         if x == S::ZERO && y == S::ZERO && z == S::ZERO && self.angle.value() != S::ZERO {
             return Err(NumericalError::OutOfRange);
         }
@@ -232,7 +250,7 @@ impl<S: Transcendental> AxisAngle<S> {
     /// Actively rotates a vector, preserving its frame, unit and scalar.
     ///
     /// Returns an error for non-finite inputs or non-finite arithmetic results.
-    pub fn apply_vec<F: ReferenceFrame, U: Unit>(
+    pub fn try_apply_vec<F: ReferenceFrame, U: Unit>(
         &self,
         vector: Vector<F, U, S>,
     ) -> Result<Vector<F, U, S>, NumericalError> {

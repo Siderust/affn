@@ -63,13 +63,16 @@ fn round_trips<S: Transcendental>(epsilon: S) {
 
             let expected = dcm.apply_array(vector);
             near(
-                q.apply_vec(typed).unwrap().as_array().map(Quantity::value),
+                q.try_apply_vec(typed)
+                    .unwrap()
+                    .as_array()
+                    .map(Quantity::value),
                 expected,
                 tol,
             );
             near(
                 axis_angle
-                    .apply_vec(typed)
+                    .try_apply_vec(typed)
                     .unwrap()
                     .as_array()
                     .map(Quantity::value),
@@ -240,7 +243,7 @@ fn validation_and_extreme_scales() {
     assert!(!q.rotation_eq(&q, f64::INFINITY));
     assert!(!q.rotation_eq(&q, -1.0));
     assert_eq!(
-        q.apply_vec(Vector::<Body, Meter>::new(f64::NAN, 1.0, 0.0))
+        q.try_apply_vec(Vector::<Body, Meter>::new(f64::NAN, 1.0, 0.0))
             .unwrap_err(),
         NumericalError::NonFiniteInput
     );
@@ -250,7 +253,7 @@ fn validation_and_extreme_scales() {
         .unwrap();
     assert_eq!(
         diagonal
-            .apply_vec(Vector::<Body, Meter>::new(f64::MAX, f64::MAX, 0.0))
+            .try_apply_vec(Vector::<Body, Meter>::new(f64::MAX, f64::MAX, 0.0))
             .unwrap_err(),
         NumericalError::OutOfRange
     );
@@ -321,4 +324,124 @@ fn deterministic_orientation_sweep() {
             near(actual, expected, 24.0 * f64::EPSILON);
         }
     }
+}
+
+fn subnormal_conversions<S: Transcendental>(quantum: S, min_normal: S) {
+    let cast = S::from_f64;
+    let pi = cast(core::f64::consts::PI);
+    let principal = AxisAngle::try_new(
+        [S::ONE, S::ZERO, S::ZERO],
+        Quantity::new(cast(3.0) * quantum),
+    )
+    .unwrap();
+    assert_eq!(
+        principal
+            .to_rotation()
+            .to_axis_angle()
+            .unwrap()
+            .angle()
+            .value(),
+        cast(3.0) * quantum
+    );
+    let tiny_quaternion =
+        UnitQuaternion::try_from_components([S::ONE, quantum, quantum, S::ZERO]).unwrap();
+    assert_eq!(
+        tiny_quaternion.to_axis_angle().angle().value(),
+        cast(3.0) * quantum
+    );
+    for axis in [
+        [S::ONE, S::ZERO, S::ZERO],
+        [cast(1.0), cast(1.0), cast(1.0)],
+        [cast(1.0), cast(-2.0), cast(1024.0)],
+    ] {
+        for sign in [S::ONE, cast(-1.0)] {
+            for magnitude in [
+                quantum,
+                cast(2.0) * quantum,
+                cast(3.0) * quantum,
+                cast(17.0) * quantum,
+                min_normal - quantum,
+                min_normal,
+                min_normal + quantum,
+            ] {
+                let angle = magnitude * sign;
+                let input = AxisAngle::try_new(axis, Quantity::new(angle)).unwrap();
+                let [x, y, z] = input.axis();
+                let dcm = input.to_rotation();
+                let [[_, _, _], [d, _, _], [g, h, _]] = *dcm.as_matrix();
+                let encoded = [h, S::ZERO - g, d];
+                near(encoded, [x * angle, y * angle, z * angle], S::ZERO);
+                let recovered = dcm.to_axis_angle().unwrap();
+                assert!(recovered.angle().value() > S::ZERO);
+                let restored = recovered.to_rotation();
+                for (&actual, &expected) in restored.as_matrix().iter().zip(dcm.as_matrix()) {
+                    near(actual, expected, quantum);
+                }
+                let half = input.axis().map(|v| (v / cast(2.0)) * angle);
+                match input.to_quaternion() {
+                    Ok(q) => {
+                        assert_ne!(half, [S::ZERO; 3]);
+                        assert_eq!(q.components()[1..], half);
+                        assert!(q.to_axis_angle().angle().value() > S::ZERO);
+                    }
+                    Err(error) => {
+                        assert_eq!(error, NumericalError::OutOfRange);
+                        assert_eq!(half, [S::ZERO; 3]);
+                    }
+                }
+                let dcm_half = encoded.map(|v| v / cast(2.0));
+                match dcm.to_quaternion() {
+                    Ok(q) => assert_eq!(q.components()[1..], dcm_half),
+                    Err(error) => {
+                        assert_eq!(error, NumericalError::OutOfRange);
+                        assert_eq!(dcm_half, [S::ZERO; 3]);
+                    }
+                }
+            }
+        }
+        for angle in [pi - cast(1e-6), pi, pi + cast(1e-6)] {
+            let rotation = AxisAngle::try_new(axis, Quantity::new(angle))
+                .unwrap()
+                .to_rotation();
+            assert!(rotation.to_axis_angle().unwrap().angle().value() > cast(3.0));
+            assert!(rotation.to_quaternion().is_ok());
+        }
+    }
+}
+
+#[test]
+fn subnormal_rotations_f32_and_f64() {
+    subnormal_conversions(f32::from_bits(1), f32::MIN_POSITIVE);
+    subnormal_conversions(f64::from_bits(1), f64::MIN_POSITIVE);
+}
+
+fn long_composition<S: Transcendental>(epsilon: S) {
+    let cast = S::from_f64;
+    let angle = cast(0.001);
+    let step =
+        AxisAngle::try_new([cast(1.0), cast(-2.0), cast(3.0)], Quantity::new(angle)).unwrap();
+    let q = step.to_quaternion().unwrap();
+    let mut accumulated = UnitQuaternion::IDENTITY;
+    for _ in 0..4096 {
+        accumulated = q.compose(&accumulated);
+        let norm = accumulated
+            .components()
+            .into_iter()
+            .fold(S::ZERO, |sum, v| sum + v * v);
+        assert!((norm - S::ONE).abs() <= cast(4.0) * epsilon);
+    }
+    let expected = AxisAngle::try_new(step.axis(), Quantity::new(angle * cast(4096.0)))
+        .unwrap()
+        .to_quaternion()
+        .unwrap();
+    assert!(accumulated.rotation_eq(&expected, cast(4096.0) * epsilon));
+    assert!(accumulated
+        .compose(&accumulated.inverse())
+        .rotation_eq(&UnitQuaternion::IDENTITY, cast(4.0) * epsilon,));
+}
+
+#[test]
+fn long_composition_f32_and_f64() {
+    long_composition(f32::EPSILON);
+    long_composition(f64::EPSILON);
 }

@@ -314,7 +314,8 @@ applies `map` first and checks the intermediate frame at compile time.
 
 All three forms support `f32` and `f64` in core-only builds and use no
 heap storage. Use `Rotation3::try_apply_vec` for checked DCM application.
-Quaternion and axis-angle vector application use that same checked kernel.
+All three forms expose `try_apply_vec` and share the checked kernel. The
+existing `Rotation3::apply_vec` retains ordinary floating-point arithmetic.
 
 
 ## Defining Custom Systems (Derive Macros)
