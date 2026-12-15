@@ -24,9 +24,17 @@
 //! [`InteriorSelection::Oriented`] selects the left-hand region when looking
 //! along the outward surface normal; [`InteriorSelection::Complement`] selects
 //! the opposite region. The implementation does **not** assume that the
-//! interior is the smaller region. Solid angles are obtained from Girard's
-//! theorem (Bevis & Cambareri, 1987). Magnitudes greater than `2π` describe
-//! regions larger than a hemisphere.
+//! interior is the smaller region, nor that a region smaller than a hemisphere
+//! cannot contain antipodal points. Point membership uses geodesic crossing
+//! parity from a cached left-hand interior witness (O'Rourke-style ray casting
+//! on the sphere); oriented angle sums alone fail when the selected region
+//! contains both a query and its antipode. Solid angles are obtained from
+//! Girard's theorem (Bevis & Cambareri, 1987). Magnitudes greater than `2π`
+//! describe regions larger than a hemisphere.
+//!
+//! Geometric surface area uses non-negative solid-angle magnitudes. For
+//! multipolygons with disjoint components the area is `R² Σ |Ω_i|`, never
+//! `R² |Σ Ω_i|`.
 //!
 //! ## Boundary membership
 //!
@@ -67,7 +75,8 @@
 //! - van Oosterom, A. & Strackee, J. (1983). The solid angle of a plane
 //!   triangle. *IEEE Transactions on Biomedical Engineering*, 30(2), 125–126.
 //! - O'Rourke, J. (1998). *Computational Geometry in C* (2nd ed.). Cambridge
-//!   University Press. Spherical adaptation of oriented angle sums.
+//!   University Press. Crossing-parity point-in-polygon; adapted to geodesic
+//!   arcs on the unit sphere.
 
 mod classify;
 mod error;

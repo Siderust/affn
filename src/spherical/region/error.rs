@@ -19,6 +19,8 @@ pub enum GeodesicRegionError {
     InvalidSurfaceVertex,
     /// The operands use different runtime center parameters.
     CenterMismatch(CenterParamsMismatchError),
+    /// Sphere radii or center parameters are incompatible across region parts.
+    IncompatibleSphere,
     /// Fewer than three vertices remain after rejecting duplicates.
     InsufficientVertices,
     /// Consecutive vertices coincide within the angular round-off allowance.
@@ -45,6 +47,11 @@ pub enum GeodesicRegionError {
     },
     /// The oriented ring bounds a region whose solid angle is numerically zero.
     DegenerateInterior,
+    /// A hole ring was not constructed with [`super::InteriorSelection::Oriented`].
+    InvalidHoleInteriorSelection {
+        /// Index of the offending hole.
+        hole: usize,
+    },
     /// A hole is not contained in the selected outer region.
     HoleOutsideRegion {
         /// Index of the offending hole.
@@ -76,6 +83,12 @@ impl fmt::Display for GeodesicRegionError {
                 write!(f, "vertex is not on the reference surface")
             }
             Self::CenterMismatch(error) => error.fmt(f),
+            Self::IncompatibleSphere => {
+                write!(
+                    f,
+                    "geodesic region parts use incompatible sphere radii or centers"
+                )
+            }
             Self::InsufficientVertices => {
                 write!(f, "geodesic ring requires at least three distinct vertices")
             }
@@ -99,6 +112,9 @@ impl fmt::Display for GeodesicRegionError {
             }
             Self::DegenerateInterior => {
                 write!(f, "geodesic ring has a numerically degenerate interior")
+            }
+            Self::InvalidHoleInteriorSelection { hole } => {
+                write!(f, "hole {hole} must use InteriorSelection::Oriented")
             }
             Self::HoleOutsideRegion { hole } => {
                 write!(f, "hole {hole} is not contained in the outer region")

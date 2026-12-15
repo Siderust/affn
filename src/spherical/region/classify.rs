@@ -4,7 +4,7 @@
 ///
 /// Boundary membership uses the documented angular round-off allowance of the
 /// region constructors. Points within that allowance of any geodesic edge,
-/// including vertices, are [`Boundary`].
+/// including vertices, are [`PointClassification::Boundary`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PointClassification {
@@ -19,16 +19,17 @@ pub enum PointClassification {
 /// Selects which of the two regions bounded by an oriented ring is the interior.
 ///
 /// A simple closed geodesic ring divides the sphere into two complementary
-/// open regions. Neither is assumed to be the smaller. [`Oriented`] chooses
-/// the left-hand side of the directed boundary when looking along the outward
-/// surface normal; [`Complement`] chooses the opposite side.
+/// open regions. Neither is assumed to be the smaller.
+/// [`InteriorSelection::Oriented`] chooses the left-hand side of the directed
+/// boundary when looking along the outward surface normal;
+/// [`InteriorSelection::Complement`] chooses the opposite side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum InteriorSelection {
     /// Left-hand region of the oriented boundary (outward-normal view).
     #[default]
     Oriented,
-    /// Right-hand region; the complement of [`Oriented`].
+    /// Right-hand region; the complement of [`InteriorSelection::Oriented`].
     Complement,
 }
 

@@ -454,12 +454,18 @@ With the `alloc` feature, [`spherical::region`](https://docs.rs/affn/latest/affn
 provides validated geodesic rings, polygons with holes, and multipolygons on a
 [`Sphere`](https://docs.rs/affn/latest/affn/spherical/struct.Sphere.html). Edges
 are minor great-circle arcs on unit radial directions, so poles and antimeridian
-crossings need no longitude chart. Constructors reject non-finite inputs,
-antipodal edges, self-intersections, invalid holes, and overlapping components.
+crossings need no longitude chart. Point membership uses geodesic crossing
+parity from a cached interior witness (not oriented angle sums alone), so
+regions containing antipodal interior points classify correctly.
+Constructors reject non-finite inputs, antipodal edges, self-intersections,
+holes whose selected interior is not contained in the outer region, and
+overlapping multipolygon components. Boundary contact between rings is
+permitted; transverse crossings and open-interior overlap are not.
 [`InteriorSelection`](https://docs.rs/affn/latest/affn/spherical/region/enum.InteriorSelection.html)
 chooses which complementary spherical region is filled; regions larger than a
-hemisphere are supported. Point queries return interior, boundary, or exterior
-classification. See example `18_geodesic_polygons`.
+hemisphere are supported. Geometric surface area uses non-negative solid-angle
+magnitudes (`R² Σ |Ω_i|` for multipolygons). Point queries return interior,
+boundary, or exterior classification. See example `18_geodesic_polygons`.
 
 ## Built-In Astro Frames (optional)
 

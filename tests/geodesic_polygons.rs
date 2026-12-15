@@ -632,6 +632,145 @@ fn nearly_antipodal_and_nearly_degenerate_edges() {
 }
 
 #[test]
+fn antipodal_belt_contains_equatorial_antipodes() {
+    // Longitude/latitude vertices (degrees). The Oriented belt contains both
+    // (0°, 0°) and (180°, 0°) — antipodal interior points that defeat angle-sum
+    // cell selection.
+    let surface = sphere(1.0);
+    let verts = [
+        (-30.0_f64, -10.0),
+        (90.0, -10.0),
+        (210.0, -10.0),
+        (210.0, 10.0),
+        (90.0, 10.0),
+        (-30.0, 10.0),
+    ]
+    .map(|(lon_deg, lat_deg): (f64, f64)| {
+        let lon = lon_deg.to_radians();
+        let lat = lat_deg.to_radians();
+        point(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin())
+    });
+    let ring = GeodesicRing::try_new(&surface, verts, InteriorSelection::Oriented).unwrap();
+    assert_eq!(
+        ring.classify(&point(1.0, 0.0, 0.0)).unwrap(),
+        PointClassification::Interior
+    );
+    assert_eq!(
+        ring.classify(&point(-1.0, 0.0, 0.0)).unwrap(),
+        PointClassification::Interior
+    );
+    assert_eq!(
+        ring.classify(&point(0.0, 0.0, 1.0)).unwrap(),
+        PointClassification::Exterior
+    );
+}
+
+#[test]
+fn northern_hemisphere_rejects_reversed_polar_hole() {
+    // A CW polar ring has Oriented interior covering most of the sphere; its
+    // vertices lie in the northern hemisphere, but the selected hole interior
+    // does not. Containment must reject that configuration.
+    let surface = sphere(1.0);
+    let outer = northern_hemisphere(&surface);
+    let reversed_polar = GeodesicRing::try_new(
+        &surface,
+        [
+            on_sphere(&surface, 1.0, 0.0, 2.0),
+            on_sphere(&surface, 0.0, -1.0, 2.0),
+            on_sphere(&surface, -1.0, 0.0, 2.0),
+            on_sphere(&surface, 0.0, 1.0, 2.0),
+        ],
+        InteriorSelection::Oriented,
+    )
+    .unwrap();
+    // Sanity: Oriented interior of the reversed polar ring contains the south pole.
+    assert_eq!(
+        reversed_polar.classify(&point(0.0, 0.0, -1.0)).unwrap(),
+        PointClassification::Interior
+    );
+    assert!(matches!(
+        GeodesicPolygon::try_new(outer, [reversed_polar]),
+        Err(GeodesicRegionError::HoleOutsideRegion { .. })
+    ));
+}
+
+#[test]
+fn multipolygon_geometric_area_sums_absolute_components() {
+    // Southern hemisphere via Complement of the CCW equator square, plus a
+    // northern octant. Geometric area must be 2π + π/2 = 5π/2, not |2π − π/2|.
+    let surface = sphere(1.0);
+    let south = GeodesicPolygon::try_new(
+        GeodesicRing::try_new(
+            &surface,
+            [
+                point(1.0, 0.0, 0.0),
+                point(0.0, 1.0, 0.0),
+                point(-1.0, 0.0, 0.0),
+                point(0.0, -1.0, 0.0),
+            ],
+            InteriorSelection::Complement,
+        )
+        .unwrap(),
+        [],
+    )
+    .unwrap();
+    let octant = GeodesicPolygon::try_new(
+        GeodesicRing::try_new(
+            &surface,
+            [
+                point(1.0, 0.0, 0.0),
+                point(0.0, 1.0, 0.0),
+                point(0.0, 0.0, 1.0),
+            ],
+            InteriorSelection::Oriented,
+        )
+        .unwrap(),
+        [],
+    )
+    .unwrap();
+    let multi = GeodesicMultiPolygon::try_new([south, octant]).unwrap();
+    close(
+        multi.geometric_solid_angle(),
+        2.5 * core::f64::consts::PI,
+        1.0,
+    );
+    close(
+        multi.surface_area().value(),
+        2.5 * core::f64::consts::PI,
+        1.0,
+    );
+    // Oriented sum cancels; geometric measure must not follow |sum|.
+    assert!((multi.signed_solid_angle().abs() - 1.5 * core::f64::consts::PI).abs() < 1e-12);
+}
+
+#[test]
+fn complementary_ring_areas_sum_to_full_sphere() {
+    let surface = sphere(2.0);
+    let oriented = northern_hemisphere(&surface);
+    let complement = GeodesicRing::try_new(
+        &surface,
+        [
+            point(2.0, 0.0, 0.0),
+            point(0.0, 2.0, 0.0),
+            point(-2.0, 0.0, 0.0),
+            point(0.0, -2.0, 0.0),
+        ],
+        InteriorSelection::Complement,
+    )
+    .unwrap();
+    close(
+        oriented.geometric_solid_angle() + complement.geometric_solid_angle(),
+        4.0 * core::f64::consts::PI,
+        1.0,
+    );
+    close(
+        oriented.surface_area().value() + complement.surface_area().value(),
+        4.0 * core::f64::consts::PI * 4.0,
+        4.0,
+    );
+}
+
+#[test]
 fn f32_scalar_hemisphere() {
     let surface = Sphere::<(), Axes, Meter, f32>::try_new((), Quantity::new(1.0)).unwrap();
     let ring = GeodesicRing::try_new(

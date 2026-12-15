@@ -11,10 +11,10 @@ use crate::{ReferenceCenter, ReferenceFrame};
 use super::classify::{InteriorSelection, PointClassification};
 use super::error::GeodesicRegionError;
 use super::kernel::{
-    angular_tolerance, arc_relation, distance_to_ring, left_interiors_overlap,
-    point_in_left_region, ArcRelation,
+    angular_tolerance, classify_arc_relation, left_interiors_overlap, point_in_left_region,
+    right_interior_witness,
 };
-use super::ring::GeodesicRing;
+use super::ring::{classify_against_ring, GeodesicRing};
 use crate::spherical::Sphere;
 
 /// A geodesic polygon: one outer ring and zero or more holes.
@@ -27,9 +27,12 @@ use crate::spherical::Sphere;
 ///
 /// # Topology
 ///
-/// - Every hole lies in the closed outer region (boundary contact allowed)
+/// - The entire selected hole interior lies in the closed outer region
+///   (boundary contact allowed; nested holes that cover most of the sphere are
+///   rejected when that selected hole is not contained)
 /// - Hole interiors are pairwise disjoint (boundary contact allowed)
 /// - Hole edges may touch the outer boundary or each other but must not cross
+///   or overlap with positive length
 ///
 /// # Complexity
 ///
@@ -78,10 +81,10 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
             if hole.sphere().radius() != outer.sphere().radius()
                 || hole.sphere().center_params() != outer.sphere().center_params()
             {
-                return Err(GeodesicRegionError::InvalidSurfaceVertex);
+                return Err(GeodesicRegionError::IncompatibleSphere);
             }
             if hole.interior_selection() != InteriorSelection::Oriented {
-                return Err(GeodesicRegionError::HoleOutsideRegion { hole: index });
+                return Err(GeodesicRegionError::InvalidHoleInteriorSelection { hole: index });
             }
         }
         validate_holes(&outer, &holes)?;
@@ -108,12 +111,13 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
     }
 
     /// Signed solid angle of the polygonal region (outer minus holes).
+    ///
+    /// This is an oriented measure. Geometric (non-negative) area uses
+    /// [`Self::geometric_solid_angle`] or [`Self::surface_area`].
     pub fn signed_solid_angle(&self) -> S {
         let mut area = self.outer.signed_solid_angle();
         for hole in &self.holes {
-            // Remove the hole's Oriented left-hand solid angle with matching sign
-            // relative to the selected outer region measure.
-            let hole_area = hole.signed_solid_angle().abs();
+            let hole_area = hole.geometric_solid_angle();
             if area >= S::ZERO {
                 area -= hole_area;
             } else {
@@ -123,14 +127,20 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
         area
     }
 
-    /// Surface area `R² |Ω|` of the polygonal region.
+    /// Non-negative solid angle of the polygonal region, in steradians.
+    #[inline]
+    pub fn geometric_solid_angle(&self) -> S {
+        self.signed_solid_angle().abs()
+    }
+
+    /// Surface area `R² Ω_geom` of the polygonal region.
     pub fn surface_area(&self) -> Quantity<<U as qtty::unit::UnitMul<U>>::Output, S>
     where
         U: qtty::unit::UnitMul<U>,
         S: qtty::convert::ScalarUnitConvert,
     {
         let radius = self.sphere().radius();
-        radius * radius * self.signed_solid_angle().abs()
+        radius * radius * self.geometric_solid_angle()
     }
 
     /// Classifies a surface point relative to this polygon.
@@ -157,6 +167,24 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
             }
         }
     }
+
+    /// Classifies a unit direction without allocating surface positions.
+    pub(super) fn classify_direction(&self, point: [S; 3]) -> PointClassification {
+        match self.outer.classify_direction(point) {
+            PointClassification::Exterior => PointClassification::Exterior,
+            PointClassification::Boundary => PointClassification::Boundary,
+            PointClassification::Interior => {
+                for hole in &self.holes {
+                    match hole.classify_direction(point) {
+                        PointClassification::Interior => return PointClassification::Exterior,
+                        PointClassification::Boundary => return PointClassification::Boundary,
+                        PointClassification::Exterior => {}
+                    }
+                }
+                PointClassification::Interior
+            }
+        }
+    }
 }
 
 fn validate_holes<C, F, U, S>(
@@ -169,22 +197,20 @@ where
     U: LengthUnit,
     S: Transcendental,
 {
-    let outer_pts = outer.direction_arrays();
-    let outer_left = match outer.interior_selection() {
-        InteriorSelection::Oriented => true,
-        InteriorSelection::Complement => false,
-    };
-
     for (index, hole) in holes.iter().enumerate() {
-        let hole_pts = hole.direction_arrays();
-        if !ring_in_selected_region(&outer_pts, &hole_pts, outer_left, outer.left_is_positive()) {
+        if !hole_contained_in_outer(outer, hole) {
             return Err(GeodesicRegionError::HoleOutsideRegion { hole: index });
         }
     }
 
     for i in 0..holes.len() {
         for j in (i + 1)..holes.len() {
-            if left_interiors_overlap(&holes[i].direction_arrays(), &holes[j].direction_arrays()) {
+            if left_interiors_overlap(
+                holes[i].samples(),
+                holes[i].left_witness(),
+                holes[j].samples(),
+                holes[j].left_witness(),
+            ) {
                 return Err(GeodesicRegionError::IntersectingHoles {
                     hole_a: i,
                     hole_b: j,
@@ -195,34 +221,98 @@ where
     Ok(())
 }
 
-fn ring_in_selected_region<S: Transcendental>(
-    outer: &[[S; 3]],
-    inner: &[[S; 3]],
-    want_left: bool,
-    outer_left_is_positive: bool,
-) -> bool {
+/// True when the hole's selected (Oriented/left) interior lies in the closed
+/// outer selected region.
+///
+/// Checks:
+/// 1. Every hole vertex is in the closed outer region.
+/// 2. The hole left-hand witness is in the open outer selected region.
+/// 3. A witness of the outer's *unselected* open region is not in the hole
+///    interior — catching large complementary holes whose local witness still
+///    sits inside the outer region (e.g. a reversed polar cap in a hemisphere).
+/// 4. The hole's geometric solid angle does not exceed the outer's.
+/// 5. Boundaries do not cross transversely (shared segments allowed).
+fn hole_contained_in_outer<C, F, U, S>(
+    outer: &GeodesicRing<C, F, U, S>,
+    hole: &GeodesicRing<C, F, U, S>,
+) -> bool
+where
+    C: ReferenceCenter,
+    F: ReferenceFrame,
+    U: LengthUnit,
+    S: Transcendental,
+{
     let tol = angular_tolerance::<S>();
-    for &p in inner {
-        if distance_to_ring(p, outer) <= tol {
-            continue;
-        }
-        let in_left = point_in_left_region(p, outer, outer_left_is_positive);
-        if in_left != want_left {
-            return false;
+    let outer_samples = outer.samples();
+    let hole_samples = hole.samples();
+
+    if hole.geometric_solid_angle() > outer.geometric_solid_angle() + tol {
+        return false;
+    }
+
+    for &p in hole_samples {
+        match classify_against_ring(
+            p,
+            outer_samples,
+            outer.left_witness(),
+            outer.interior_selection(),
+        ) {
+            PointClassification::Exterior => return false,
+            PointClassification::Interior | PointClassification::Boundary => {}
         }
     }
-    let n = outer.len();
-    let m = inner.len();
+
+    match classify_against_ring(
+        hole.left_witness(),
+        outer_samples,
+        outer.left_witness(),
+        outer.interior_selection(),
+    ) {
+        PointClassification::Interior => {}
+        PointClassification::Boundary | PointClassification::Exterior => return false,
+    }
+
+    // Outer unselected open region must be disjoint from the hole interior.
+    let outer_unselected_in_hole = match outer.interior_selection() {
+        InteriorSelection::Oriented => {
+            // Unselected = right-hand side of the outer ring.
+            right_interior_witness(outer_samples).is_some_and(|right| {
+                distance_to_ring_safe(right, hole_samples, tol)
+                    && point_in_left_region(right, hole_samples, hole.left_witness())
+            })
+        }
+        InteriorSelection::Complement => {
+            // Unselected = left-hand side of the outer ring.
+            distance_to_ring_safe(outer.left_witness(), hole_samples, tol)
+                && point_in_left_region(outer.left_witness(), hole_samples, hole.left_witness())
+        }
+    };
+    if outer_unselected_in_hole {
+        return false;
+    }
+
+    let n = outer_samples.len();
+    let m = hole_samples.len();
     for i in 0..n {
-        let a = outer[i];
-        let b = outer[(i + 1) % n];
         for j in 0..m {
-            let c = inner[j];
-            let d = inner[(j + 1) % m];
-            if arc_relation(a, b, c, d, tol, true) == ArcRelation::Improper {
+            if matches!(
+                classify_arc_relation(
+                    outer_samples[i],
+                    outer_samples[(i + 1) % n],
+                    hole_samples[j],
+                    hole_samples[(j + 1) % m],
+                    tol,
+                ),
+                super::kernel::ArcRelation::ProperCrossing
+            ) {
                 return false;
             }
         }
     }
     true
+}
+
+#[inline]
+fn distance_to_ring_safe<S: Transcendental>(p: [S; 3], ring: &[[S; 3]], tol: S) -> bool {
+    super::kernel::distance_to_ring(p, ring) > tol
 }
