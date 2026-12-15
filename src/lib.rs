@@ -130,8 +130,8 @@
 //! `affn` is `no_std`-compatible. Feature flags:
 //!
 //! - **`std`** (default): enables the Rust standard library and implies `alloc`.
-//! - **`alloc`**: enables heap-backed APIs such as [`interpolation`] and
-//!   `serde` helpers that need `String`.
+//! - **`alloc`**: enables heap-backed APIs such as [`interpolation`],
+//!   [`spherical::region`], and `serde` helpers that need `String`.
 //! - **neither**: pure `core`-only geometry (no heap).
 //!
 //! ```sh
@@ -237,7 +237,12 @@ pub use conic::{
     OrientedConic, Parabolic, ParabolicPeriapsis, PeriapsisParam, SemiMajorAxisParam,
     TypedPeriapsisParam, TypedSemiMajorAxisParam,
 };
-pub use spherical::{Direction as SphericalDirection, Position as SphericalPosition};
+#[cfg(feature = "alloc")]
+pub use spherical::region::{
+    GeodesicMultiPolygon, GeodesicPolygon, GeodesicRegionError, GeodesicRing, InteriorSelection,
+    PointClassification,
+};
+pub use spherical::{Direction as SphericalDirection, Position as SphericalPosition, Sphere};
 
 // Re-export ellipsoidal Position for standalone usage
 pub use ellipsoidal::{GeodeticConvergenceError, Position as EllipsoidalPosition};
@@ -275,7 +280,14 @@ pub mod prelude {
         CubicHermiteTable, HermiteInterpolable, HermiteNode, HermiteTableEvaluation,
         InterpolationAbscissa, InterpolationError,
     };
-    pub use crate::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
+    #[cfg(feature = "alloc")]
+    pub use crate::spherical::region::{
+        GeodesicMultiPolygon, GeodesicPolygon, GeodesicRegionError, GeodesicRing,
+        InteriorSelection, PointClassification,
+    };
+    pub use crate::spherical::{
+        Direction as SphericalDirection, Position as SphericalPosition, Sphere,
+    };
 
     // Operators
     pub use crate::ops::{AxisAngle, Isometry3, Rotation3, Translation3, UnitQuaternion};

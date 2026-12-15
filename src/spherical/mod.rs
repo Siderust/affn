@@ -1,8 +1,10 @@
-//! Spherical coordinates and reference surfaces.
+//! Spherical coordinates, reference surfaces, and geodesic regions.
 //!
 //! - [`Position<C, F, U>`]: spherical **position** (center + frame + distance)
 //! - [`Direction<F>`]: spherical **direction** (frame-only, no center)
 //! - [`Sphere<C, F, U>`]: reference surface with an explicit positive radius
+//! - [`region`] (`alloc`): geodesic rings, polygons, and multipolygons on a
+//!   [`Sphere`], with interior/boundary/exterior point classification
 //!
 //! # Ellipsoidal surface extension
 //!
@@ -24,6 +26,7 @@
 //! differ, so a future API should identify which inward direction it returns.
 //! Intrinsic ellipsoidal distance requires solving the inverse geodesic problem
 //! on that ellipsoid. The spherical great-circle formula applies to [`Sphere`].
+//! Geodesic regions in [`region`] are spherical only.
 //!
 //! See [Karney, *Algorithms for geodesics*](https://doi.org/10.1007/s00190-012-0578-z)
 //! for the ellipsoidal model and geodesic problem.
@@ -38,6 +41,9 @@ pub use surface::Sphere;
 
 pub mod direction;
 pub use direction::Direction;
+
+#[cfg(feature = "alloc")]
+pub mod region;
 
 // =============================================================================
 // Shared Helpers
