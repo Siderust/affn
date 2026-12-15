@@ -111,11 +111,11 @@ impl core::fmt::Display for CenterParamsMismatchError {
 
 impl core::error::Error for CenterParamsMismatchError {}
 
-/// Failure of a real-valued operation between positions.
+/// Failure of a real-valued operation on positions.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum PositionError {
-    /// The positions use different runtime center parameters.
+    /// The operands use different runtime center parameters.
     CenterMismatch(CenterParamsMismatchError),
     /// The coordinates or result violate the numerical contract.
     Numerical(crate::NumericalError),

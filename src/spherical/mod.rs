@@ -1,13 +1,40 @@
-//! Spherical coordinate types.
+//! Spherical coordinates and reference surfaces.
 //!
 //! - [`Position<C, F, U>`]: spherical **position** (center + frame + distance)
 //! - [`Direction<F>`]: spherical **direction** (frame-only, no center)
+//! - [`Sphere<C, F, U>`]: reference surface with an explicit positive radius
+//!
+//! # Ellipsoidal surface extension
+//!
+//! A surface model defines membership, projection, normals, and intrinsic
+//! distance for positions in a common center and frame. An ellipsoid of
+//! revolution should use the existing [`Ellipsoid`](crate::ellipsoid::Ellipsoid)
+//! shape definition and [`HasEllipsoid`](crate::ellipsoid::HasEllipsoid) frame
+//! association where the shape is fixed by the frame. A runtime model would
+//! need explicitly supplied, validated axes and an identified frame and center.
+//! Geodetic coordinates should retain the semantics of
+//! [`ellipsoidal::Position`](crate::ellipsoidal::Position).
+//!
+//! A radial projection follows a ray from the center. A normal projection
+//! follows a line perpendicular to the surface and needs its own domain and
+//! uniqueness contract. For an axis-aligned spheroid with equatorial radius
+//! `a` and polar radius `b`, the outward normal is parallel to the gradient
+//! `(x/a², y/a², z/b²)`. Geocentric latitude measures the radial direction;
+//! geodetic latitude measures the surface normal. For `a ≠ b` these generally
+//! differ, so a future API should identify which inward direction it returns.
+//! Intrinsic ellipsoidal distance requires solving the inverse geodesic problem
+//! on that ellipsoid. The spherical great-circle formula applies to [`Sphere`].
+//!
+//! See [Karney, *Algorithms for geodesics*](https://doi.org/10.1007/s00190-012-0578-z)
+//! for the ellipsoidal model and geodesic problem.
 
 use qtty::unit::{Degree, Radian};
 use qtty::{Quantity, Real, Transcendental};
 
 pub mod position;
 pub use position::Position;
+mod surface;
+pub use surface::Sphere;
 
 pub mod direction;
 pub use direction::Direction;
