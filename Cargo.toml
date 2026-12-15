@@ -40,3 +40,7 @@ required-features = ["scalar-rational"]
 [[bench]]
 name = "rotation"
 harness = false
+
+[[example]]
+name = "13_typed_trajectory_interpolation"
+required-features = ["alloc"]

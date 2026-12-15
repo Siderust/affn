@@ -37,8 +37,8 @@ both paths so Cargo resolves them to the same types.
 
 | Features | What you get |
 |----------|--------------|
-| default (`std`) | Full API, including interpolation and `std::error::Error` |
-| `alloc` only | Heap-backed interpolation + `serde`; no `std` |
+| default (`std`) | Standard library support, including `alloc` |
+| `alloc` only | Heap-backed interpolation without `std` |
 | neither | Pure `core` geometry (no heap) |
 | `scalar-rational` | Exact `Rational32` / `Rational64` scalars via qtty |
 | `serde` | Serde support (implies `alloc`) |
@@ -50,7 +50,7 @@ Choose the command for your target:
 # Default (std)
 cargo add affn
 
-# no_std with heap (interpolation, serde)
+# no_std with heap (interpolation)
 cargo add affn --no-default-features --features alloc
 
 # pure no_std (core only)
@@ -70,6 +70,27 @@ The optional `serde` feature implies `alloc`.
 - **Astronomical catalogue (`astro` feature, opt-in).** The `frames::astro` module ships ready-made marker frames such as `ICRS`, `ICRF`, `EME2000`, `GCRS`, `CIRS`, `Galactic`, `EclipticMeanJ2000`, `Horizontal`, `ECEF`, `ITRF`, and the planetary body-fixed frames. These are convenience definitions layered on top of the kernel.
 - **Lean default.** The default build contains only the domain-agnostic geometry kernel. Enable `astro` when you want the astronomy/geodesy marker catalogue; otherwise define your own frames using the derive macros.
 - **Why ship them in-crate?** Rust's orphan rules require the derive-generated inherent impls (e.g. `Direction::<ICRS>::new(ra, dec)`, frame-specific spherical constructors via `#[frame(inherent)]`) to live in the same crate as the types they extend (`Direction`, `Position`, …). Splitting the astro frames into a separate downstream crate would lose these ergonomic constructors, so they live behind a feature flag inside `affn` instead.
+
+## Geometry API
+
+| Module | Public role |
+| --- | --- |
+| `algebra` | Dimension-generic affine points and free vectors in a shared space. |
+| `planar`, `cartesian` | Positions carry a center and frame, vectors carry a frame and unit, and unit directions carry a frame. Positions and vectors expose typed component arrays. |
+| `spherical`, `ellipsoidal` | Curvilinear positions validate angular domains. Spherical coordinates use latitude-like polar angles, azimuth and radius. Ellipsoidal positions use geodetic longitude, latitude and signed height on the frame's ellipsoid. |
+| `ops`, `transform` | Operators implement active geometry. Typed transforms map between reference contexts. Application of a translation changes points while free vectors and directions depend only on the rotational part of the map. |
+| `interpolation` | Piecewise cubic Hermite values and derivatives in one reference context. |
+| `conic` | Validated conic shapes and oriented geometry with no propagation or epoch semantics. |
+
+Planar and Cartesian coordinates share component arithmetic and use qtty for
+dimensional and scalar operations. Ordinary exact arithmetic inherits qtty's
+overflow behavior. Use the checked exact variants for recoverable overflow.
+Angles stored in curvilinear coordinates use degrees. Angular separation of
+directions returns radians. Positions and vectors retain their unit and scalar
+through geometry operations. Ellipsoidal conversion takes an explicit
+destination length unit because the frame's ellipsoid fixes the physical scale.
+See the [scalar contract](doc/scalar-algebra.md) and
+[migration guide](doc/migration-public-geometry.md).
 
 ## Quick Start
 
@@ -360,8 +381,9 @@ assert!((roundtrip.ellipsoidal_height().value() - geodetic.ellipsoidal_height().
 
 `Direction<F, S>::position_angle_to(&other)` returns `Option<Quantity<Radian, S>>`:
 the great-circle bearing measured from increasing polar coordinate (north)
-towards increasing azimuth (east), normalized to `[0, 2π)`. It differs from
-`angular_separation()`, which measures angular distance. Coincident and antipodal
+towards increasing azimuth (east), normalized to `[0, 2π)`. The unsigned
+`angular_separation()` on Cartesian and spherical directions measures the
+angle between them in `[0, π]` radians. Coincident and antipodal
 directions, starting poles, non-finite inputs, and numerically unresolved
 bearings return `None`. Both directions share a frame at compile time; callers
 ensure a common observation origin when needed. See the method documentation
@@ -387,17 +409,23 @@ Available built-ins include:
 Run the included examples:
 
 - `cargo run --example 01_basic_cartesian`
-- `cargo run --example 04_conic_showcase`
 - `cargo run --example 02_parameterized_center`
 - `cargo run --example 03_spherical_roundtrip`
+- `cargo run --example 04_conic_showcase`
 - `cargo run --example 05_serde_roundtrip --features serde`
+- `cargo run --example 13_typed_trajectory_interpolation`
+
+Examples 06–12 cover scalar capabilities, exact arithmetic and reference
+transforms. Enable `scalar-rational` for example 08.
 
 ## Interpolation
 
 The `alloc` feature provides piecewise cubic Hermite tables. Samples carry
 values and first derivatives in one fixed reference context. Use qtty quantity
 abscissae for physical domains so derivative units follow from the value and
-abscissa units. See the [interpolation module](https://docs.rs/affn/latest/affn/interpolation/cubic_hermite/)
+abscissa units. Both `f32` and `f64` are supported, and evaluation uses the sample's
+scalar for basis coefficients and results. The table returns stored samples
+and derivatives at knots and rejects extrapolation. See the [interpolation module](https://docs.rs/affn/latest/affn/interpolation/cubic_hermite/)
 for the supported types, closed domain and failure conditions.
 
 ## Serde (optional)
@@ -413,21 +441,36 @@ an identical payload shape.
 | Type | Payload and validation |
 | --- | --- |
 | Cartesian position, vector | `xyz` in the declared unit. Positions additionally carry runtime center parameters when applicable. Components use the format's scalar semantics. |
-| Cartesian direction | Dimensionless `xyz`, with finite squared norm within `1e-10` of one. |
+| Cartesian direction | Dimensionless `xyz`, with finite squared norm within `max(1e-10, 16 ε(S))` of one. |
 | Spherical direction, position | Frame-defined angle field names with canonical angles in degrees. Positions additionally carry a finite nonnegative radius in the declared unit and runtime center parameters when applicable. |
 | Ellipsoidal position | Canonical `lon_deg` and `lat_deg`, signed finite `height` in the declared unit, and runtime center parameters when applicable. The declared frame supplies the ellipsoid for conversions. |
-| Conic parameters and oriented conics | Shape parameters and, for oriented conics, orientation angles in degrees. Constructors validate domain, orientation and any declared conic-kind constraint. Frame and length unit come from the declared type. |
+| Conic parameters, orientation and oriented conics | Shape parameters and canonical orientation angles in degrees. Constructors validate the domain and any declared conic-kind constraint. Frame and length unit come from the declared type. |
 | Standalone `XYZ<T>` | Three components of the declared type. The caller supplies geometric interpretation. |
 
 A position with center parameters other than `()` requires
 `center_params`, including for zero-sized parameter types. Geometry map
 readers reject missing or duplicate required fields and accept unknown
-fields as extensions. Callers handling multiple wire types need an outer
-discriminator wherever payload shapes overlap. Canonical angular schemas read
-coordinates as stored, without folding or wrapping them.
+fields as extensions. Spherical field names must be distinct, nonempty and
+reserve `center_params` for the center context. Canonical angular schemas
+reject angles outside the documented intervals. Unrestricted Cartesian points
+and vectors follow the format's scalar semantics, including how it handles
+non-finite floating-point numbers. Rational Cartesian components use the
+`num-rational` numerator/denominator representation with a nonzero denominator.
+
+The coordinate schemas are map-based and the round-trip contract is verified
+with JSON. Applications using another format must establish its support for
+those maps and the chosen scalar. For external interchange where the receiver
+does not already know the concrete Rust type, supply a protocol discriminator
+that establishes the coordinate system, frame, center, unit and scalar.
+Validate it before interpreting the payload. Bare coordinate payloads can
+coincide across distinct types, and unknown fields do not establish metadata.
+
 Conic kind and error enums use their Serde variant representations.
 Standalone unit frame, ellipsoid and conic-kind markers use Serde unit
-representations. AFFN provides no built-in self-describing geometry envelope.
+representations. Planar coordinates, operators, transforms and interpolation
+tables have no built-in Serde schema. To exchange a rotation matrix in a
+caller-defined schema, decode the coefficients and use
+`Rotation2::try_from_matrix` or `Rotation3::try_from_matrix`.
 
 Run the example with `cargo run --example 05_serde_roundtrip --features serde`.
 

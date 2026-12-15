@@ -48,6 +48,28 @@ fn main() {
     assert_eq!(p.y(), p_back.y());
     assert_eq!(p.z(), p_back.z());
 
+    // The application protocol can include a stable discriminator when the
+    // receiving side needs to infer the geometric and scalar types from the wire.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(tag = "schema", content = "coordinates")]
+    enum Reading {
+        #[serde(rename = "cartesian-position/world/origin/metre/f64/v1")]
+        StagePosition(CartesianPosition<Origin, World, Meter>),
+    }
+    let wire = serde_json::to_string(&Reading::StagePosition(p)).unwrap();
+    let Reading::StagePosition(received) = serde_json::from_str(&wire).unwrap();
+    assert_eq!(received.x(), p.x());
+    for schema in [
+        "cartesian-position/world/origin/kilometre/f64/v1",
+        "cartesian-position/vehicle/origin/metre/f64/v1",
+        "cartesian-position/world/other-origin/metre/f64/v1",
+        "cartesian-position/world/origin/metre/f32/v1",
+    ] {
+        let incompatible = wire.replace("cartesian-position/world/origin/metre/f64/v1", schema);
+        assert!(serde_json::from_str::<Reading>(&incompatible).is_err());
+    }
+    assert!(serde_json::from_str::<Reading>(&p_json).is_err());
+
     // Cartesian vector
     let v = Vector::<World, Kilometer>::new(10.0, 20.0, 30.0);
     let v_json = serde_json::to_string(&v).expect("serialize vector");
