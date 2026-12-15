@@ -1,10 +1,10 @@
 //! Line-of-sight computation between positions.
 
-use super::{Direction, Displacement, Position};
+use super::{Direction, Position, PositionError};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
-use qtty::Quantity;
+use qtty::{Quantity, Real};
 
 /// Computes the line-of-sight direction from an observer to a target.
 ///
@@ -51,22 +51,22 @@ use qtty::Quantity;
 /// let los: Direction<WorldFrame> = line_of_sight(&observer, &target).unwrap();
 /// ```
 ///
-/// Returns an error if the positions coincide or the displacement is non-finite.
+/// Returns an error for coincident positions, mismatched center parameters,
+/// non-finite coordinates or an unrepresentable displacement.
 #[inline]
-pub fn line_of_sight<C, F, U>(
-    observer: &Position<C, F, U>,
-    target: &Position<C, F, U>,
-) -> Result<Direction<F>, crate::NumericalError>
+pub fn line_of_sight<C, F, U, S>(
+    observer: &Position<C, F, U, S>,
+    target: &Position<C, F, U, S>,
+) -> Result<Direction<F, S>, PositionError>
 where
-    C: ReferenceCenter<Params = ()>,
+    C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
 {
-    // Position - Position -> Displacement
-    let displacement: Displacement<F, U> = target - observer;
-
-    // normalize(Displacement) -> Direction
-    displacement.normalize()
+    Ok(observer
+        .finite_displacement_to(target, "line_of_sight")?
+        .normalize()?)
 }
 
 /// Computes the line-of-sight direction and distance from an observer to a target.
@@ -104,21 +104,27 @@ where
 /// assert!((dir.y() - 0.8).abs() < 1e-10);
 /// ```
 ///
-/// Returns an error when the displacement is invalid or its magnitude overflows.
+/// Uses the same domain as [`line_of_sight`] and also requires a representable
+/// distance in the input length unit.
 #[inline]
-pub fn line_of_sight_with_distance<C, F, U>(
-    observer: &Position<C, F, U>,
-    target: &Position<C, F, U>,
-) -> Result<(Direction<F>, Quantity<U>), crate::NumericalError>
+#[expect(
+    clippy::type_complexity,
+    reason = "use the direction and range directly"
+)]
+pub fn line_of_sight_with_distance<C, F, U, S>(
+    observer: &Position<C, F, U, S>,
+    target: &Position<C, F, U, S>,
+) -> Result<(Direction<F, S>, Quantity<U, S>), PositionError>
 where
-    C: ReferenceCenter<Params = ()>,
+    C: ReferenceCenter,
     F: ReferenceFrame,
     U: LengthUnit,
+    S: Real,
 {
-    let displacement: Displacement<F, U> = target - observer;
+    let displacement = observer.finite_displacement_to(target, "line_of_sight_with_distance")?;
     let distance = displacement.magnitude();
     if !distance.is_finite() {
-        return Err(crate::NumericalError::OutOfRange);
+        return Err(crate::NumericalError::OutOfRange.into());
     }
     Ok((displacement.normalize()?, distance))
 }
@@ -126,6 +132,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cartesian::Displacement;
     // Import the derives
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use qtty::unit::Meter;

@@ -63,17 +63,6 @@ impl<U: LengthUnit, S: Real> PeriapsisParam<U, S> {
         })
     }
 
-    /// Constructs a periapsis-based conic shape without validation.
-    ///
-    /// The caller must ensure the same invariants enforced by
-    /// [`try_new`](Self::try_new).
-    pub const fn new_unchecked(periapsis_distance: Quantity<U, S>, eccentricity: S) -> Self {
-        Self {
-            periapsis_distance,
-            eccentricity,
-        }
-    }
-
     /// The periapsis distance.
     #[inline]
     pub const fn periapsis_distance(&self) -> Quantity<U, S> {
@@ -95,11 +84,8 @@ impl<U: LengthUnit, S: Real> PeriapsisParam<U, S> {
         if e == S::ONE {
             return None;
         }
-        let a = self.periapsis_distance * (S::ONE / (S::ONE - e).abs());
-        if !a.is_finite() || a <= Quantity::zero() {
-            return None;
-        }
-        Some(SemiMajorAxisParam::new_unchecked(a, e))
+        let a = self.periapsis_distance / (S::ONE - e).abs();
+        SemiMajorAxisParam::try_new(a, e).ok()
     }
 
     /// Classifies this shape, returning a kind-typed wrapper with identical data.
@@ -115,6 +101,29 @@ impl<U: LengthUnit, S: Real> PeriapsisParam<U, S> {
                 ClassifiedPeriapsisParam::Hyperbolic(TypedPeriapsisParam::from_inner(self))
             }
         }
+    }
+}
+
+impl<U: LengthUnit> PeriapsisParam<U> {
+    /// Validates and constructs an `f64` shape in a const context.
+    ///
+    /// The length must be finite and positive. Eccentricity must be finite and
+    /// nonnegative.
+    pub const fn try_new_const(
+        periapsis_distance: Quantity<U>,
+        eccentricity: f64,
+    ) -> Result<Self, ConicValidationError> {
+        let length = periapsis_distance.value();
+        if !length.is_finite() || length <= 0.0 {
+            return Err(ConicValidationError::InvalidPeriapsisDistance);
+        }
+        if !eccentricity.is_finite() || eccentricity < 0.0 {
+            return Err(ConicValidationError::InvalidEccentricity);
+        }
+        Ok(Self {
+            periapsis_distance,
+            eccentricity,
+        })
     }
 }
 
@@ -154,7 +163,7 @@ impl<U: LengthUnit, K: KindMarker, S: Real> ConicShape for TypedPeriapsisParam<U
     }
 
     fn kind(&self) -> ConicKind {
-        K::conic_kind()
+        K::KIND
     }
 }
 
@@ -255,7 +264,7 @@ mod periapsis_serde {
     {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
             let inner = PeriapsisParam::<U, S>::deserialize(d)?;
-            if inner.kind() != K::conic_kind() {
+            if inner.kind() != K::KIND {
                 return Err(serde::de::Error::custom(
                     "eccentricity does not match the expected conic kind",
                 ));

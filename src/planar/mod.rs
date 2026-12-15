@@ -23,7 +23,7 @@ use core::marker::PhantomData;
 use core::ops::{Add, Mul, Neg, Sub};
 
 use crate::algebra::{Point2, Space, Vector2};
-use crate::cartesian::{CenterParamsMismatchError, ExactPositionDifferenceError};
+use crate::cartesian::{CenterParamsMismatchError, ExactPositionDifferenceError, PositionError};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use crate::ops::{Isometry2, Rotation2, Translation2};
@@ -33,12 +33,12 @@ use qtty::unit::UnitMul;
 use qtty::{Exact, Quantity, Real, Scalar, Transcendental, Unit};
 
 #[derive(Debug, Copy, Clone)]
-pub struct PlanarSpace<C: ReferenceCenter, F: ReferenceFrame>(PhantomData<(C, F)>);
+struct PlanarSpace<C: ReferenceCenter, F: ReferenceFrame>(PhantomData<(C, F)>);
 
 impl<C: ReferenceCenter, F: ReferenceFrame> Space for PlanarSpace<C, F> {}
 
 #[derive(Debug, Copy, Clone)]
-pub struct FrameSpace<F: ReferenceFrame>(PhantomData<F>);
+struct FrameSpace<F: ReferenceFrame>(PhantomData<F>);
 
 impl<F: ReferenceFrame> Space for FrameSpace<F> {}
 
@@ -81,7 +81,7 @@ impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
 
     #[inline]
     #[must_use]
-    pub fn from_components(components: [Quantity<U, S>; 2]) -> Self {
+    pub const fn from_array(components: [Quantity<U, S>; 2]) -> Self {
         Self {
             xy: Vector2::from_components(components),
         }
@@ -101,8 +101,8 @@ impl<F: ReferenceFrame, U: Unit, S: Scalar> Vector<F, U, S> {
 
     #[inline]
     #[must_use]
-    pub fn components(self) -> [Quantity<U, S>; 2] {
-        self.xy.components()
+    pub const fn as_array(&self) -> &[Quantity<U, S>; 2] {
+        self.xy.as_components()
     }
 
     #[inline]
@@ -163,14 +163,14 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U,
     #[inline]
     #[must_use]
     pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output, S> {
-        crate::components::dot_quantities(self.components(), self.components())
+        crate::components::dot_quantities(*self.as_array(), *self.as_array())
     }
 
     /// Dot product with another planar vector.
     #[inline]
     #[must_use]
     pub fn dot(&self, other: &Self) -> Quantity<<U as UnitMul<U>>::Output, S> {
-        crate::components::dot_quantities(self.components(), other.components())
+        crate::components::dot_quantities(*self.as_array(), *other.as_array())
     }
 }
 
@@ -182,7 +182,7 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Exact + ScalarUnitConvert> Vect
         &self,
         other: &Self,
     ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, ConversionError> {
-        crate::components::try_dot_exact(self.components(), other.components())
+        crate::components::try_dot_exact(*self.as_array(), *other.as_array())
     }
 }
 
@@ -193,7 +193,7 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vecto
         &self,
         other: &Self,
     ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, crate::NumericalError> {
-        crate::components::try_dot_quantities(self.components(), other.components())
+        crate::components::try_dot_quantities(*self.as_array(), *other.as_array())
     }
 }
 
@@ -257,6 +257,21 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
         &self.center_params
     }
 
+    /// Creates a position from typed Cartesian components and center context.
+    #[inline]
+    pub const fn from_array(center_params: C::Params, coordinates: [Quantity<U, S>; 2]) -> Self {
+        Self {
+            xy: Point2::from_coordinates(coordinates),
+            center_params,
+        }
+    }
+
+    /// Returns the typed Cartesian components.
+    #[inline]
+    pub const fn as_array(&self) -> &[Quantity<U, S>; 2] {
+        self.xy.as_coordinates()
+    }
+
     /// Computes a displacement after checking that both positions use the same center parameters.
     pub fn checked_sub(
         &self,
@@ -267,7 +282,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
                 operation: "planar position subtraction",
             });
         }
-        Ok(Vector::from_components((self.xy - rhs.xy).components()))
+        Ok(Vector::from_array((self.xy - rhs.xy).components()))
     }
 
     #[inline]
@@ -321,7 +336,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Exact> Position<C,
         Ok(Self {
             xy: self
                 .xy
-                .try_add_exact(Vector2::from_components(rhs.components()))?,
+                .try_add_exact(Vector2::from_components(*rhs.as_array()))?,
             center_params: self.center_params.clone(),
         })
     }
@@ -334,7 +349,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Exact> Position<C,
         Ok(Self {
             xy: self
                 .xy
-                .try_sub_vector_exact(Vector2::from_components(rhs.components()))?,
+                .try_sub_vector_exact(Vector2::from_components(*rhs.as_array()))?,
             center_params: self.center_params.clone(),
         })
     }
@@ -353,12 +368,30 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Exact> Position<C,
         }
         self.xy
             .try_sub_exact(rhs.xy)
-            .map(|delta| Vector::from_components(delta.components()))
+            .map(|delta| Vector::from_array(delta.components()))
             .map_err(ExactPositionDifferenceError::Arithmetic)
     }
 }
 
 impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, F, U, S> {
+    /// Computes Euclidean distance with the same unit and scalar.
+    ///
+    /// Reports mismatched center parameters, non-finite inputs, and differences
+    /// or distances outside the representable range.
+    pub fn try_distance_to(&self, other: &Self) -> Result<Quantity<U, S>, PositionError> {
+        if self.center_params != other.center_params {
+            return Err(PositionError::CenterMismatch(CenterParamsMismatchError {
+                operation: "try_distance_to",
+            }));
+        }
+        let delta = crate::components::finite_difference(*other.as_array(), *self.as_array())?;
+        let distance = Vector::<F, U, S>::from_array(delta).magnitude();
+        if !distance.is_finite() {
+            return Err(crate::NumericalError::OutOfRange.into());
+        }
+        Ok(distance)
+    }
+
     /// Radial distance from the origin using a hypot fold.
     #[inline]
     #[must_use]
@@ -395,7 +428,7 @@ where
 
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
-        Vector::from_components((self.xy - rhs.xy).components())
+        Vector::from_array((self.xy - rhs.xy).components())
     }
 }
 
@@ -422,7 +455,7 @@ where
     #[inline]
     fn add(self, rhs: Displacement<F, U, S>) -> Self::Output {
         Self {
-            xy: self.xy + Vector2::from_components(rhs.components()),
+            xy: self.xy + Vector2::from_components(*rhs.as_array()),
             center_params: self.center_params.clone(),
         }
     }
@@ -452,7 +485,7 @@ where
     #[inline]
     fn sub(self, rhs: Displacement<F, U, S>) -> Self::Output {
         Self {
-            xy: self.xy - Vector2::from_components(rhs.components()),
+            xy: self.xy - Vector2::from_components(*rhs.as_array()),
             center_params: self.center_params.clone(),
         }
     }
@@ -542,7 +575,7 @@ impl<F: ReferenceFrame, S: Real> Direction<F, S> {
         radius: Quantity<U, S>,
     ) -> Result<Position<C, F, U, S>, crate::NumericalError> {
         crate::numerical::validate_radius(radius.value())?;
-        let [x, y] = self.scale(radius).components();
+        let [x, y] = *self.scale(radius).as_array();
         if !x.value().is_finite() || !y.value().is_finite() {
             return Err(crate::NumericalError::OutOfRange);
         }
@@ -699,12 +732,13 @@ mod tests {
     #[test]
     fn rotation_translation_isometry() {
         let p = Position::<TestCenter, TestFrame, Meter>::new(1.0, 0.0);
-        let rotated = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap() * p;
+        let rotated =
+            Rotation2::from_angle(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap() * p;
         assert!(rotated.x().value().abs() < 1e-12);
         assert!((rotated.y().value() - 1.0).abs() < 1e-12);
 
         let iso = Isometry2::new(
-            Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap(),
+            Rotation2::from_angle(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap(),
             Translation2::<Meter>::new(1.0, 2.0).unwrap(),
         );
         let result = (iso * p).unwrap();
@@ -741,9 +775,9 @@ mod tests {
     fn vector_from_components() {
         use qtty::unit::Meter;
         let qs = [Quantity::<Meter>::new(5.0), Quantity::<Meter>::new(-3.0)];
-        let v = Vector::<TestFrame, Meter>::from_components(qs);
-        assert_eq!(v.components()[0], Quantity::<Meter>::new(5.0));
-        assert_eq!(v.components()[1], Quantity::<Meter>::new(-3.0));
+        let v = Vector::<TestFrame, Meter>::from_array(qs);
+        assert_eq!(v.as_array()[0], Quantity::<Meter>::new(5.0));
+        assert_eq!(v.as_array()[1], Quantity::<Meter>::new(-3.0));
     }
 
     #[test]
@@ -847,7 +881,7 @@ mod tests {
 
     #[test]
     fn rotation2_mul_vector() {
-        let r = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap();
+        let r = Rotation2::from_angle(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap();
         let v = Vector::<TestFrame, Meter>::new(1.0, 0.0);
         let rv = r * v;
         assert!(rv.x().value().abs() < 1e-12);
@@ -856,7 +890,7 @@ mod tests {
 
     #[test]
     fn rotation2_mul_direction() {
-        let r = Rotation2::new(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap();
+        let r = Rotation2::from_angle(Radians::new(core::f64::consts::FRAC_PI_2)).unwrap();
         let d = Direction::<TestFrame>::new(1.0, 0.0).unwrap();
         let rd = r * d;
         assert!(rd.x().abs() < 1e-12);

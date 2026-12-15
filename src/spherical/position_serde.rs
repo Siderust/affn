@@ -3,7 +3,9 @@
 use super::Position;
 use crate::centers::ReferenceCenter;
 use crate::frames::SphericalNaming;
-use crate::serde_utils::{collect_field, has_center_params, skip_unknown, take_required};
+use crate::serde_utils::{
+    collect_field, has_center_params, skip_unknown, spherical_field_names, take_required,
+};
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::length::LengthUnit;
@@ -25,9 +27,8 @@ where
     S: Real + Serialize,
 {
     fn serialize<Ser: Serializer>(&self, serializer: Ser) -> Result<Ser::Ok, Ser::Error> {
-        let polar_name = F::polar_name();
-        let azimuth_name = F::azimuth_name();
-        let distance_name = F::distance_name();
+        let (polar_name, azimuth_name, distance_name) =
+            spherical_field_names::<F>(true).map_err(serde::ser::Error::custom)?;
         let has_params = has_center_params(&self.center_params);
 
         let field_count = if has_params { 4 } else { 3 };
@@ -74,9 +75,8 @@ where
             }
 
             fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let polar_name = F::polar_name();
-                let azimuth_name = F::azimuth_name();
-                let distance_name = F::distance_name();
+                let (polar_name, azimuth_name, distance_name) =
+                    spherical_field_names::<F>(true).map_err(serde::de::Error::custom)?;
 
                 let mut polar: Option<Quantity<Degree, S>> = None;
                 let mut azimuth: Option<Quantity<Degree, S>> = None;

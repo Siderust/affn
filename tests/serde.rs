@@ -853,3 +853,67 @@ fn curvilinear_and_conic_f32_round_trip_with_existing_field_names() {
     let loaded: Conic = serde_json::from_value(serde_json::to_value(conic).unwrap()).unwrap();
     assert_eq!(loaded, conic);
 }
+
+#[test]
+fn scalar_schema_rejects_incompatible_values() {
+    type IntegerVector = Vector<TestFrame, Meter, i32>;
+    for invalid in [
+        r#"{"xyz":[1,2.5,3]}"#,
+        r#"{"xyz":[1,2147483648,3]}"#,
+        r#"{"xyz":[1,null,3]}"#,
+        r#"{"xyz":[1,{"value":2,"unit":"km"},3]}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<IntegerVector>(invalid).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn invariant_schemas_reject_nonfinite_and_noncanonical_angles() {
+    use affn::conic::ConicOrientation;
+    use serde::de::value::{Error, MapDeserializer};
+
+    let invalid = [("polar", 0.0), ("azimuth", f64::INFINITY)];
+    let result = SphericalDirection::<TestFrame>::deserialize(MapDeserializer::<_, Error>::new(
+        invalid.into_iter(),
+    ));
+    assert!(result.unwrap_err().to_string().contains("non-finite"));
+    let invalid = [
+        ("inclination", 20.0),
+        ("longitude_of_ascending_node", 360.0),
+        ("argument_of_periapsis", 30.0),
+    ];
+    let result = ConicOrientation::<TestFrame>::deserialize(MapDeserializer::<_, Error>::new(
+        invalid.into_iter(),
+    ));
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("longitude_of_ascending_node"));
+}
+
+#[test]
+fn spherical_schema_rejects_ambiguous_names() {
+    #[derive(Debug, Copy, Clone)]
+    struct AmbiguousFrame;
+    impl ReferenceFrame for AmbiguousFrame {
+        fn frame_name() -> &'static str {
+            "ambiguous"
+        }
+    }
+    impl SphericalNaming for AmbiguousFrame {
+        fn polar_name() -> &'static str {
+            "angle"
+        }
+        fn azimuth_name() -> &'static str {
+            "angle"
+        }
+    }
+
+    type Direction = SphericalDirection<AmbiguousFrame>;
+    let direction = Direction::try_from_canonical(0.0 * DEG, 30.0 * DEG).unwrap();
+    assert!(serde_json::to_string(&direction).is_err());
+    assert!(serde_json::from_str::<Direction>(r#"{"angle":0}"#).is_err());
+}

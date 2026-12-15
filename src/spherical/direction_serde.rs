@@ -2,7 +2,7 @@
 
 use super::Direction;
 use crate::frames::SphericalNaming;
-use crate::serde_utils::{collect_field, skip_unknown, take_required};
+use crate::serde_utils::{collect_field, skip_unknown, spherical_field_names, take_required};
 use core::fmt;
 use core::marker::PhantomData;
 use qtty::{unit::Degree, Quantity, Real};
@@ -15,8 +15,8 @@ use alloc::string::String;
 
 impl<F: SphericalNaming, S: Real + Serialize> Serialize for Direction<F, S> {
     fn serialize<Ser: Serializer>(&self, serializer: Ser) -> Result<Ser::Ok, Ser::Error> {
-        let polar_name = F::polar_name();
-        let azimuth_name = F::azimuth_name();
+        let (polar_name, azimuth_name, _) =
+            spherical_field_names::<F>(false).map_err(serde::ser::Error::custom)?;
 
         let mut state = serializer.serialize_struct("Direction", 2)?;
         state.serialize_field(polar_name, &self.polar)?;
@@ -42,8 +42,8 @@ impl<'de, F: SphericalNaming, S: Real + Deserialize<'de>> Deserialize<'de> for D
             }
 
             fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let polar_name = F::polar_name();
-                let azimuth_name = F::azimuth_name();
+                let (polar_name, azimuth_name, _) =
+                    spherical_field_names::<F>(false).map_err(serde::de::Error::custom)?;
 
                 let mut polar: Option<Quantity<Degree, S>> = None;
                 let mut azimuth: Option<Quantity<Degree, S>> = None;

@@ -268,7 +268,7 @@ fn translation_and_rotation2_preserve_f32() {
     let t = Translation3::<Meter, f32>::new(1.0, 2.0, 3.0).unwrap();
     assert_eq!(t.apply_array([0.0, 0.0, 0.0]).unwrap(), [1.0, 2.0, 3.0]);
 
-    let r = Rotation2::<f32>::new(Quantity::new(0.0)).unwrap();
+    let r = Rotation2::<f32>::from_angle(Quantity::new(0.0)).unwrap();
     assert_eq!(r.apply_array([1.0_f32, 2.0]), [1.0, 2.0]);
 }
 
@@ -383,7 +383,14 @@ fn spherical_f32_preserves_coordinates_through_pole_folding_and_cartesian_conver
     assert!((cartesian.z().value() - expected).abs() < 5e-7);
     let round_trip = cartesian.to_spherical().unwrap();
     assert!((round_trip.radial_distance().value() - 2.0).abs() < 5e-7);
-    assert!(position.angular_separation(round_trip).value() < 2e-5);
+    assert!(
+        position
+            .direction()
+            .angular_separation(&round_trip.direction())
+            .to::<Degree>()
+            .value()
+            < 2e-5
+    );
 
     let start = spherical::Direction::<Lab, f32>::try_from_canonical(
         Quantity::<Degree, f32>::zero(),

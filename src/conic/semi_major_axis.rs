@@ -61,17 +61,6 @@ impl<U: LengthUnit, S: Real> SemiMajorAxisParam<U, S> {
         })
     }
 
-    /// Constructs a semi-major-axis conic shape without validation.
-    ///
-    /// The caller must ensure the same invariants enforced by
-    /// [`try_new`](Self::try_new), including `e != 1`.
-    pub const fn new_unchecked(semi_major_axis: Quantity<U, S>, eccentricity: S) -> Self {
-        Self {
-            semi_major_axis,
-            eccentricity,
-        }
-    }
-
     /// The semi-major axis.
     #[inline]
     pub const fn semi_major_axis(&self) -> Quantity<U, S> {
@@ -91,10 +80,7 @@ impl<U: LengthUnit, S: Real> SemiMajorAxisParam<U, S> {
     pub fn to_periapsis(&self) -> Option<PeriapsisParam<U, S>> {
         let e = self.eccentricity;
         let q = self.semi_major_axis * (S::ONE - e).abs();
-        if !q.is_finite() || q <= Quantity::zero() {
-            return None;
-        }
-        Some(PeriapsisParam::new_unchecked(q, e))
+        PeriapsisParam::try_new(q, e).ok()
     }
 
     /// Classifies this shape, returning a kind-typed wrapper with identical data.
@@ -110,6 +96,32 @@ impl<U: LengthUnit, S: Real> SemiMajorAxisParam<U, S> {
                 unreachable!("SemiMajorAxisParam rejects e == 1 at construction")
             }
         }
+    }
+}
+
+impl<U: LengthUnit> SemiMajorAxisParam<U> {
+    /// Validates and constructs an `f64` shape in a const context.
+    ///
+    /// The length must be finite and positive. Eccentricity must be finite and
+    /// nonnegative. The parabolic case `e == 1` has no finite semi-major axis.
+    pub const fn try_new_const(
+        semi_major_axis: Quantity<U>,
+        eccentricity: f64,
+    ) -> Result<Self, ConicValidationError> {
+        let length = semi_major_axis.value();
+        if !length.is_finite() || length <= 0.0 {
+            return Err(ConicValidationError::InvalidSemiMajorAxis);
+        }
+        if !eccentricity.is_finite() || eccentricity < 0.0 {
+            return Err(ConicValidationError::InvalidEccentricity);
+        }
+        if eccentricity == 1.0 {
+            return Err(ConicValidationError::ParabolicSemiMajorAxis);
+        }
+        Ok(Self {
+            semi_major_axis,
+            eccentricity,
+        })
     }
 }
 
@@ -149,7 +161,7 @@ impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> ConicShape
     }
 
     fn kind(&self) -> ConicKind {
-        K::conic_kind()
+        K::KIND
     }
 }
 
@@ -162,30 +174,9 @@ impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> TypedSemiMajorAxisParam<
         }
     }
 
-    /// Wraps `inner` without checking that its eccentricity matches kind `K`.
-    ///
-    /// Intended for `const` contexts where the eccentricity is a known-correct
-    /// compile-time constant. For all other cases prefer [`new`](Self::new).
-    pub const fn new_unchecked(inner: SemiMajorAxisParam<U, S>) -> Self {
-        Self {
-            inner,
-            _kind: PhantomData,
-        }
-    }
-
-    /// Returns `Some` if `inner`'s eccentricity matches kind `K`, `None` otherwise.
-    ///
-    /// Prefer this over [`new_unchecked`](Self::new_unchecked) whenever the kind
-    /// is only known at runtime.
+    /// Returns the typed shape when its eccentricity matches kind `K`.
     pub fn new(inner: SemiMajorAxisParam<U, S>) -> Option<Self> {
-        if inner.kind() == K::conic_kind() {
-            Some(Self {
-                inner,
-                _kind: PhantomData,
-            })
-        } else {
-            None
-        }
+        (inner.kind() == K::KIND).then(|| Self::from_inner(inner))
     }
 
     /// The semi-major axis.
@@ -214,6 +205,18 @@ impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> TypedSemiMajorAxisParam<
         self.inner
             .to_periapsis()
             .map(TypedPeriapsisParam::from_inner)
+    }
+}
+
+impl<U: LengthUnit, K: NonParabolicKindMarker> TypedSemiMajorAxisParam<U, K> {
+    /// Checks the kind of a validated `f64` shape in a const context.
+    pub const fn new_const(inner: SemiMajorAxisParam<U>) -> Option<Self> {
+        match (K::KIND, inner.eccentricity() < 1.0) {
+            (ConicKind::Elliptic, true) | (ConicKind::Hyperbolic, false) => {
+                Some(Self::from_inner(inner))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -264,7 +267,7 @@ mod semi_major_axis_serde {
     {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
             let inner = SemiMajorAxisParam::<U, S>::deserialize(d)?;
-            if inner.kind() != K::conic_kind() {
+            if inner.kind() != K::KIND {
                 return Err(serde::de::Error::custom(
                     "eccentricity does not match the expected conic kind",
                 ));

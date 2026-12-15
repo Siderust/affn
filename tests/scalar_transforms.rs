@@ -370,3 +370,21 @@ fn translation_rejects_nonfinite_and_exact_scalar_is_unavailable() {
     ])
     .is_err());
 }
+
+#[test]
+fn typed_transform_composition_preserves_f32_and_operator_order() {
+    type Shift = CenterTransform<CenterA, CenterB, FrameA, Meter, f32>;
+    type Rotate = FrameTransform<CenterB, FrameA, FrameB, f32>;
+    type Composed = RigidTransform<CenterA, FrameA, CenterB, FrameB, Meter, f32>;
+
+    let shift = Shift::new(Translation3::new(2.0, 0.0, 0.0).unwrap());
+    let rotate = Rotate::new(Rotation3::rz(Quantity::new(FRAC_PI_2_F32)).unwrap());
+    let composed: Composed = shift.then(rotate).unwrap();
+    // Translate (1, 0, 3) to (3, 0, 3), then rotate +90° about Z.
+    let point = Position::<CenterA, FrameA, Meter, f32>::new(1.0, 0.0, 3.0);
+    let output: Position<CenterB, FrameB, Meter, f32> = composed.apply(point).unwrap();
+    let tol = 8.0 * f32::EPSILON;
+    assert_close_f32(output.x().value(), 0.0, tol);
+    assert_close_f32(output.y().value(), 3.0, tol);
+    assert_eq!(output.z().value(), 3.0);
+}

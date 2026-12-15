@@ -45,7 +45,7 @@
 use crate::centers;
 use crate::frames;
 use qtty::length::LengthUnit;
-use qtty::unit::{Degree, Radian};
+use qtty::unit::Degree;
 use qtty::{Quantity, Real, Transcendental};
 
 use core::marker::PhantomData;
@@ -172,7 +172,7 @@ where
             return Err(crate::NumericalError::NonFiniteInput);
         }
         let (polar, azimuth) = if distance.value() < S::ZERO {
-            let azimuth = super::canonicalize_azimuth(azimuth);
+            let azimuth = azimuth.normalize();
             super::canonicalize_polar_azimuth(
                 Angle::zero() - polar,
                 azimuth + Angle::<S>::half_turn(),
@@ -188,16 +188,10 @@ where
         &self.center_params
     }
 
-    /// Calculates the angular separation between this position and another
-    /// using the Vincenty formula (numerically stable).
-    pub fn angular_separation(&self, other: Self) -> Angle<S>
-    where
-        S: Transcendental,
-    {
-        super::angular_separation_impl(self.polar, self.azimuth, other.polar, other.azimuth)
-    }
-
-    /// Extracts the corresponding spherical **direction** (frame-only).
+    /// Returns the stored angles as a frame-only direction.
+    ///
+    /// At zero radius the angles are a stored convention and the position has
+    /// no geometric direction from its center.
     #[must_use]
     pub fn direction(&self) -> super::direction::Direction<F, S> {
         super::direction::Direction::new_unchecked(self.polar, self.azimuth)
@@ -205,7 +199,8 @@ where
 
     /// Converts to Cartesian coordinates in the same frame, center and unit.
     /// Polar angle is latitude-like and azimuth is measured from +X toward +Y.
-    /// At zero radius the angles do not affect the Cartesian coordinates.
+    /// Zero radius maps to the origin and either pole maps to the exact polar
+    /// axis. Rounded components can underflow at very small radii.
     pub fn to_cartesian(
         &self,
     ) -> Result<crate::cartesian::Position<C, F, U, S>, crate::NumericalError>
@@ -221,14 +216,9 @@ where
         if self.distance.value() < S::ZERO {
             return Err(crate::NumericalError::InvalidCoordinates);
         }
-        let polar_rad = self.polar.to::<Radian>();
-        let azimuth_rad = self.azimuth.to::<Radian>();
-
-        let x = self.distance * azimuth_rad.cos() * polar_rad.cos();
-        let y = self.distance * azimuth_rad.sin() * polar_rad.cos();
-        let z = self.distance * polar_rad.sin();
-
-        Ok(crate::cartesian::Position::<C, F, U, S>::new_with_params(
+        let [x, y, z] = super::unit_components(self.polar, self.azimuth)
+            .map(|component| self.distance * component);
+        Ok(crate::cartesian::Position::new_with_params(
             self.center_params.clone(),
             x,
             y,
@@ -306,25 +296,18 @@ where
     F: frames::ReferenceFrame,
     U: LengthUnit,
 {
-    /// Euclidean distance to another position **in the same centre & frame**.
+    /// Computes the Euclidean chord distance in unit `U` and scalar `S`.
     ///
-    /// The result is expressed in the *same unit `U`* as the inputs.
-    ///
-    /// Only available when the center has no runtime parameters (`C::Params = ()`).
-    /// For parameterized centers convert to Cartesian and use
-    /// [`Position::try_distance_to`](crate::cartesian::Position::try_distance_to).
-    pub fn distance_to(&self, other: &Self) -> Result<Quantity<U, S>, crate::NumericalError>
+    /// Both positions must use the same runtime center parameters. Reports
+    /// conversion errors and differences or distances outside the scalar range.
+    pub fn try_distance_to(
+        &self,
+        other: &Self,
+    ) -> Result<Quantity<U, S>, crate::cartesian::PositionError>
     where
-        C: centers::ReferenceCenter<Params = ()>,
         S: Transcendental,
     {
-        let delta = self.to_cartesian()? - other.to_cartesian()?;
-        let [x, y, z] = delta.as_array().map(Quantity::value);
-        let distance = x.hypot(y).hypot(z);
-        if !distance.is_finite() {
-            return Err(crate::NumericalError::OutOfRange);
-        }
-        Ok(Quantity::new(distance))
+        self.to_cartesian()?.try_distance_to(&other.to_cartesian()?)
     }
 }
 
@@ -568,13 +551,13 @@ mod tests {
         // identity
         let a =
             Position::<TestCenter, TestFrame, Meter>::new_unchecked(0.0 * DEG, 0.0 * DEG, 1.0 * M);
-        let d0 = a.distance_to(&a).unwrap();
+        let d0 = a.try_distance_to(&a).unwrap();
         assert!(d0.abs().value() < EPS);
 
         // orthogonal points on unit sphere → chord length sqrt(2) * r
         let b =
             Position::<TestCenter, TestFrame, Meter>::new_unchecked(0.0 * DEG, 90.0 * DEG, 1.0 * M);
-        let d = a.distance_to(&b).unwrap();
+        let d = a.try_distance_to(&b).unwrap();
         assert!((d.value() - SQRT_2).abs() < EPS);
     }
 
@@ -597,8 +580,8 @@ mod tests {
             Position::<TestCenter, TestFrame, Meter>::new_unchecked(0.0 * DEG, 0.0 * DEG, 1.0 * M);
         let b =
             Position::<TestCenter, TestFrame, Meter>::new_unchecked(0.0 * DEG, 90.0 * DEG, 1.0 * M);
-        let sep = a.angular_separation(b);
-        assert!((sep.value() - 90.0).abs() < EPS);
+        let sep = a.direction().angular_separation(&b.direction());
+        assert!((sep.value() - core::f64::consts::FRAC_PI_2).abs() < EPS);
     }
 
     #[test]

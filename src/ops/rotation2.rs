@@ -22,7 +22,7 @@ impl<S: Real> Rotation2<S> {
     /// The stored rotation uses the normalized first column and its
     /// perpendicular.
     #[inline]
-    pub fn from_matrix(m: [[S; 2]; 2]) -> Result<Self, NumericalError> {
+    pub fn try_from_matrix(m: [[S; 2]; 2]) -> Result<Self, NumericalError> {
         let tol = numerical::tolerance::<S>(1e-7, 32.0);
         let [[a, b], [c, d]] = m;
         if ![a, b, c, d].iter().all(|value| value.is_finite()) {
@@ -57,7 +57,7 @@ impl<S: Real> Rotation2<S> {
 
     /// Creates a 2D counter-clockwise rotation from a finite angle.
     #[inline]
-    pub fn new(angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
+    pub fn from_angle(angle: Quantity<Rad, S>) -> Result<Self, NumericalError>
     where
         S: Transcendental,
     {
@@ -163,13 +163,13 @@ mod tests {
     #[test]
     fn from_matrix_round_trip() {
         let m = [[0.0_f64, -1.0], [1.0, 0.0]];
-        let r = Rotation2::from_matrix(m).unwrap();
+        let r = Rotation2::try_from_matrix(m).unwrap();
         assert_eq!(r.as_matrix(), &m);
     }
 
     #[test]
     fn new_90_deg_rotation() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let r = Rotation2::from_angle(Radians::new(FRAC_PI_2)).unwrap();
         let result = r.apply_array([1.0, 0.0]);
         assert!(approx_eq(result[0], 0.0));
         assert!(approx_eq(result[1], 1.0));
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn f32_rotation_preserves_scalar() {
-        let r = Rotation2::<f32>::new(Quantity::new(core::f32::consts::FRAC_PI_2)).unwrap();
+        let r = Rotation2::<f32>::from_angle(Quantity::new(core::f32::consts::FRAC_PI_2)).unwrap();
         let result = r.apply_array([1.0_f32, 0.0]);
         assert!((result[0]).abs() < 1e-6);
         assert!((result[1] - 1.0).abs() < 1e-6);
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn transpose_is_inverse() {
-        let r = Rotation2::new(Radians::new(PI / 4.0)).unwrap();
+        let r = Rotation2::from_angle(Radians::new(PI / 4.0)).unwrap();
         let rt = r.transpose();
         let composed = r * rt;
         assert!(approx_eq(composed.as_matrix()[0][0], 1.0));
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn inverse_undoes_rotation() {
-        let r = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let r = Rotation2::from_angle(Radians::new(FRAC_PI_2)).unwrap();
         let v = [1.0, 0.0];
         let rotated = r.apply_array(v);
         let back = r.inverse().apply_array(rotated);
@@ -205,8 +205,8 @@ mod tests {
 
     #[test]
     fn compose_adds_angles() {
-        let r1 = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
-        let r2 = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let r1 = Rotation2::from_angle(Radians::new(FRAC_PI_2)).unwrap();
+        let r2 = Rotation2::from_angle(Radians::new(FRAC_PI_2)).unwrap();
         let combined = r1.compose(&r2);
         let result = combined.apply_array([1.0, 0.0]);
         assert!(approx_eq(result[0], -1.0));
@@ -215,8 +215,8 @@ mod tests {
 
     #[test]
     fn mul_rotation_same_as_compose() {
-        let r1 = Rotation2::new(Radians::new(1.0)).unwrap();
-        let r2 = Rotation2::new(Radians::new(0.5)).unwrap();
+        let r1 = Rotation2::from_angle(Radians::new(1.0)).unwrap();
+        let r2 = Rotation2::from_angle(Radians::new(0.5)).unwrap();
         let via_mul = r1 * r2;
         let via_compose = r1.compose(&r2);
         assert_eq!(via_mul, via_compose);
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn mul_array_same_as_apply_array() {
-        let r = Rotation2::new(Radians::new(0.7)).unwrap();
+        let r = Rotation2::from_angle(Radians::new(0.7)).unwrap();
         let v = [3.0, 4.0];
         assert_eq!(r * v, r.apply_array(v));
     }

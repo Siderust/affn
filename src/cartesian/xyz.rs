@@ -32,7 +32,7 @@ use qtty::{Real, Scalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-/// Internal shared storage for 3D Cartesian coordinates.
+/// Three unframed components with a common type.
 ///
 /// This is a thin wrapper around `[T; 3]` that provides centralised
 /// implementations of component-wise operations.
@@ -206,14 +206,6 @@ macro_rules! impl_real_xyz {
                 self.raw_try_normalize()
             }
 
-            /// Returns a normalized version, assuming non-zero magnitude.
-            ///
-            /// A zero or non-finite vector produces non-finite components.
-            #[inline]
-            pub fn normalize_unchecked(&self) -> Self {
-                self.raw_normalize_unchecked()
-            }
-
             /// Scales the vector by a scalar factor.
             #[inline]
             pub fn scale(&self, factor: $s) -> Self {
@@ -301,13 +293,13 @@ impl<U: Unit, S: Scalar> XYZ<Quantity<U, S>> {
 
     /// Extracts the raw scalar values as an `XYZ<S>`.
     #[inline]
-    pub fn to_raw(&self) -> XYZ<S> {
+    pub(crate) fn to_raw(self) -> XYZ<S> {
         XYZ(self.0.map(Quantity::value))
     }
 
     /// Creates from raw scalar values in unit `U`.
     #[inline]
-    pub fn from_raw(raw: XYZ<S>) -> Self {
+    pub(crate) fn from_raw(raw: XYZ<S>) -> Self {
         Self(raw.0.map(Quantity::new))
     }
 }
@@ -327,7 +319,7 @@ impl<U: Unit + UnitMul<U>, S: ScalarUnitConvert> XYZ<Quantity<U, S>> {
     /// `U: UnitMul<U>` the output unit is `<U as UnitMul<U>>::Output` (e.g.
     /// `Prod<Meter, Meter>` for length), including any scale between `U·U` and
     /// that unit. If you only need a raw value for ordering or comparison, use
-    /// [`to_raw`](Self::to_raw) and the raw-scalar `magnitude_squared`.
+    /// `Quantity::value` on each component and the raw-scalar `magnitude_squared`.
     #[inline]
     pub fn magnitude_squared(&self) -> Quantity<<U as UnitMul<U>>::Output, S> {
         crate::components::dot_quantities(self.0, self.0)

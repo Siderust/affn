@@ -66,3 +66,22 @@ where
     let _ = map.next_value::<de::IgnoredAny>()?;
     Ok(())
 }
+
+/// Validates the field names before reading or writing a spherical map.
+pub(crate) fn spherical_field_names<F: crate::frames::SphericalNaming>(
+    position: bool,
+) -> Result<(&'static str, &'static str, &'static str), &'static str> {
+    let polar = F::polar_name();
+    let azimuth = F::azimuth_name();
+    let distance = F::distance_name();
+    let names = [polar, azimuth, distance];
+    let active = if position { &names[..] } else { &names[..2] };
+    for (index, name) in active.iter().enumerate() {
+        if name.is_empty() || *name == "center_params" || active[..index].contains(name) {
+            return Err(
+                "spherical field names must be distinct, nonempty, and reserve center_params",
+            );
+        }
+    }
+    Ok((polar, azimuth, distance))
+}

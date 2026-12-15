@@ -112,8 +112,10 @@ scalar-generic:
   scalar. Inverse latitude iteration and Cartesian reconstruction have
   scalar-dependent tolerances documented on
   [`ellipsoidal::Position::from_cartesian`](https://docs.rs/affn/latest/affn/ellipsoidal/struct.Position.html#method.from_cartesian).
-- **Interpolation abscissae** that need total ordering remain on the
-  established `f64` / `Quantity<U>` surface.
+- Cubic Hermite abscissae use `f32` or `f64`, either bare or as
+  `Quantity<U, S>`. The built-in interpolants preserve the same scalar across
+  samples, derivatives, basis coefficients and results. Diagnostic abscissae
+  in `InterpolationError::OutOfRange` alone are reported as `f64`.
 - qtty's `Scalar` trait is sealed. Supported families today are `f32`,
   `f64`, signed integers, `u32`, and optional `Rational32` / `Rational64`
   behind `scalar-rational`.
@@ -135,7 +137,7 @@ parameter is stated.
 | --- | --- |
 | `std` (default) | Standard library; implies `alloc` and `qtty/std` |
 | `alloc` | Heap-backed APIs such as interpolation |
-| `serde` | Serde derives; wire format remains the bare scalar |
+| `serde` | Optional fixed typed geometry schemas with qtty scalar encoding |
 | `astro` | Astronomical frame markers via `qtty/astro` |
 | `scalar-rational` | Forwards `qtty/scalar-rational` |
 

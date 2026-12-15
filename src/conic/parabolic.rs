@@ -13,7 +13,5 @@ pub struct Parabolic;
 impl sealed::KindMarkerSealed for Parabolic {}
 
 impl KindMarker for Parabolic {
-    fn conic_kind() -> ConicKind {
-        ConicKind::Parabolic
-    }
+    const KIND: ConicKind = ConicKind::Parabolic;
 }

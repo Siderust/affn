@@ -107,7 +107,7 @@ impl<U: Unit, S: Real> Isometry3<U, S> {
 
     /// Applies this isometry to a point with finite components.
     #[inline]
-    pub fn apply_xyz(&self, xyz: XYZ<S>) -> Result<XYZ<S>, NumericalError> {
+    pub(crate) fn apply_xyz(&self, xyz: XYZ<S>) -> Result<XYZ<S>, NumericalError> {
         self.apply_point(*xyz.as_array()).map(XYZ::from_array)
     }
 

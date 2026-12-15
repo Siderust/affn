@@ -40,22 +40,16 @@ impl<U: Unit, S: Scalar> Translation3<U, S> {
         }
     }
 
-    /// Returns the translation as an array.
-    #[inline]
-    pub const fn as_array(&self) -> &[S; 3] {
-        &self.v
-    }
-
     /// Returns the stored components in unit `U`.
     #[inline]
     pub fn as_quantities(&self) -> [Quantity<U, S>; 3] {
         self.v.map(Quantity::new)
     }
 
-    /// Returns the translation as an `XYZ<S>`.
+    /// Returns the raw offset components in unit `U`.
     #[inline]
-    pub fn as_xyz(&self) -> XYZ<S> {
-        XYZ::from_array(self.v)
+    pub const fn as_array(&self) -> &[S; 3] {
+        &self.v
     }
 }
 
@@ -87,12 +81,6 @@ impl<U: Unit, S: Real> Translation3<U, S> {
             v: numerical::finite_result(v)?,
             _unit: PhantomData,
         })
-    }
-
-    /// Creates a translation from finite Cartesian components.
-    #[inline]
-    pub fn from_xyz(xyz: XYZ<S>) -> Result<Self, NumericalError> {
-        Self::from_array(*xyz.as_array())
     }
 
     /// Creates a translation from typed [`Quantity`] values.
@@ -128,7 +116,7 @@ impl<U: Unit, S: Real> Translation3<U, S> {
 
     /// Applies this translation to an `XYZ<S>`.
     #[inline]
-    pub fn apply_xyz(&self, xyz: XYZ<S>) -> Result<XYZ<S>, NumericalError> {
+    pub(crate) fn apply_xyz(&self, xyz: XYZ<S>) -> Result<XYZ<S>, NumericalError> {
         self.apply_array(*xyz.as_array()).map(XYZ::from_array)
     }
 

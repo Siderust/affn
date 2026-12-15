@@ -134,6 +134,22 @@ pub(crate) fn try_zip_exact<U: Unit, S: Exact, const N: usize>(
     Ok(lhs)
 }
 
+/// Subtracts finite coordinate arrays and rejects unrepresentable differences.
+pub(crate) fn finite_difference<U: Unit, S: Real, const N: usize>(
+    target: [Quantity<U, S>; N],
+    source: [Quantity<U, S>; N],
+) -> Result<[Quantity<U, S>; N], crate::NumericalError> {
+    use crate::NumericalError;
+    if !target.iter().chain(&source).all(|value| value.is_finite()) {
+        return Err(NumericalError::NonFiniteInput);
+    }
+    let displacement = sub(target, source);
+    if !displacement.iter().all(|value| value.is_finite()) {
+        return Err(NumericalError::OutOfRange);
+    }
+    Ok(displacement)
+}
+
 /// Euclidean norm without intermediate overflow of squared components.
 ///
 /// Uses the scalar's [`Real::hypot`] fold so that, for example,
