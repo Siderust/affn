@@ -4,7 +4,7 @@ use core::marker::PhantomData;
 
 use qtty::length::LengthUnit;
 use qtty::unit::Meter;
-use qtty::Quantity;
+use qtty::{Quantity, Real};
 
 use super::internal::{
     classify_eccentricity_unchecked, validate_eccentricity, validate_positive_length,
@@ -20,19 +20,21 @@ use super::{
 ///
 /// Construct via `try_new`. The fields are private; use accessors.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PeriapsisParam<U: LengthUnit = Meter> {
-    periapsis_distance: Quantity<U>,
-    eccentricity: f64,
+pub struct PeriapsisParam<U: LengthUnit = Meter, S: Real = f64> {
+    periapsis_distance: Quantity<U, S>,
+    eccentricity: S,
 }
 
-impl<U: LengthUnit> sealed::ConicShapeSealed for PeriapsisParam<U> {}
+impl<U: LengthUnit, S: Real> sealed::ConicShapeSealed for PeriapsisParam<U, S> {}
 
-impl<U: LengthUnit> ConicShape for PeriapsisParam<U> {
+impl<U: LengthUnit, S: Real> ConicShape for PeriapsisParam<U, S> {
+    type Scalar = S;
+
     fn shape_name() -> &'static str {
         "periapsis_distance"
     }
 
-    fn eccentricity(&self) -> f64 {
+    fn eccentricity(&self) -> S {
         self.eccentricity
     }
 
@@ -41,14 +43,14 @@ impl<U: LengthUnit> ConicShape for PeriapsisParam<U> {
     }
 }
 
-impl<U: LengthUnit> PeriapsisParam<U> {
+impl<U: LengthUnit, S: Real> PeriapsisParam<U, S> {
     /// Constructs a validated periapsis-based conic shape.
     ///
     /// `periapsis_distance` must be finite and strictly positive, and
     /// `eccentricity` must be finite and non-negative.
     pub fn try_new(
-        periapsis_distance: Quantity<U>,
-        eccentricity: f64,
+        periapsis_distance: Quantity<U, S>,
+        eccentricity: S,
     ) -> Result<Self, ConicValidationError> {
         validate_positive_length(
             periapsis_distance,
@@ -65,7 +67,7 @@ impl<U: LengthUnit> PeriapsisParam<U> {
     ///
     /// The caller must ensure the same invariants enforced by
     /// [`try_new`](Self::try_new).
-    pub const fn new_unchecked(periapsis_distance: Quantity<U>, eccentricity: f64) -> Self {
+    pub const fn new_unchecked(periapsis_distance: Quantity<U, S>, eccentricity: S) -> Self {
         Self {
             periapsis_distance,
             eccentricity,
@@ -74,13 +76,13 @@ impl<U: LengthUnit> PeriapsisParam<U> {
 
     /// The periapsis distance.
     #[inline]
-    pub const fn periapsis_distance(&self) -> Quantity<U> {
+    pub const fn periapsis_distance(&self) -> Quantity<U, S> {
         self.periapsis_distance
     }
 
     /// The orbital eccentricity.
     #[inline]
-    pub const fn eccentricity(&self) -> f64 {
+    pub const fn eccentricity(&self) -> S {
         self.eccentricity
     }
 
@@ -88,20 +90,20 @@ impl<U: LengthUnit> PeriapsisParam<U> {
     ///
     /// Returns `None` for parabolic shapes (`e == 1`) and for any non-finite or
     /// non-positive derived semi-major axis.
-    pub fn to_semi_major_axis(&self) -> Option<SemiMajorAxisParam<U>> {
+    pub fn to_semi_major_axis(&self) -> Option<SemiMajorAxisParam<U, S>> {
         let e = self.eccentricity;
-        if e == 1.0 {
+        if e == S::ONE {
             return None;
         }
-        let a = self.periapsis_distance * (1.0 / (1.0 - e).abs());
-        if !a.is_finite() || a <= Quantity::new(0.0) {
+        let a = self.periapsis_distance * (S::ONE / (S::ONE - e).abs());
+        if !a.is_finite() || a <= Quantity::zero() {
             return None;
         }
         Some(SemiMajorAxisParam::new_unchecked(a, e))
     }
 
     /// Classifies this shape, returning a kind-typed wrapper with identical data.
-    pub fn classify(self) -> ClassifiedPeriapsisParam<U> {
+    pub fn classify(self) -> ClassifiedPeriapsisParam<U, S> {
         match self.kind() {
             ConicKind::Elliptic => {
                 ClassifiedPeriapsisParam::Elliptic(TypedPeriapsisParam::from_inner(self))
@@ -118,31 +120,36 @@ impl<U: LengthUnit> PeriapsisParam<U> {
 
 /// Result of classifying an erased `PeriapsisParam`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ClassifiedPeriapsisParam<U: LengthUnit = Meter> {
+pub enum ClassifiedPeriapsisParam<U: LengthUnit = Meter, S: Real = f64> {
     /// Elliptic conic (`0 <= e < 1`).
-    Elliptic(TypedPeriapsisParam<U, Elliptic>),
+    Elliptic(TypedPeriapsisParam<U, Elliptic, S>),
     /// Parabolic conic (`e == 1`).
-    Parabolic(TypedPeriapsisParam<U, Parabolic>),
+    Parabolic(TypedPeriapsisParam<U, Parabolic, S>),
     /// Hyperbolic conic (`e > 1`).
-    Hyperbolic(TypedPeriapsisParam<U, Hyperbolic>),
+    Hyperbolic(TypedPeriapsisParam<U, Hyperbolic, S>),
 }
 
 /// Periapsis-distance parameterisation branded with a specific conic kind `K`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TypedPeriapsisParam<U: LengthUnit, K: KindMarker> {
-    inner: PeriapsisParam<U>,
+pub struct TypedPeriapsisParam<U: LengthUnit, K: KindMarker, S: Real = f64> {
+    inner: PeriapsisParam<U, S>,
     _kind: PhantomData<K>,
 }
 
-impl<U: LengthUnit, K: KindMarker> sealed::ConicShapeSealed for TypedPeriapsisParam<U, K> {}
+impl<U: LengthUnit, K: KindMarker, S: Real> sealed::ConicShapeSealed
+    for TypedPeriapsisParam<U, K, S>
+{
+}
 
-impl<U: LengthUnit, K: KindMarker> ConicShape for TypedPeriapsisParam<U, K> {
+impl<U: LengthUnit, K: KindMarker, S: Real> ConicShape for TypedPeriapsisParam<U, K, S> {
+    type Scalar = S;
+
     fn shape_name() -> &'static str {
         "periapsis_distance"
     }
 
-    fn eccentricity(&self) -> f64 {
+    fn eccentricity(&self) -> S {
         self.inner.eccentricity()
     }
 
@@ -151,9 +158,9 @@ impl<U: LengthUnit, K: KindMarker> ConicShape for TypedPeriapsisParam<U, K> {
     }
 }
 
-impl<U: LengthUnit, K: KindMarker> TypedPeriapsisParam<U, K> {
+impl<U: LengthUnit, K: KindMarker, S: Real> TypedPeriapsisParam<U, K, S> {
     /// Wraps an erased periapsis shape that is already known to match `K`.
-    pub(super) const fn from_inner(inner: PeriapsisParam<U>) -> Self {
+    pub(super) const fn from_inner(inner: PeriapsisParam<U, S>) -> Self {
         Self {
             inner,
             _kind: PhantomData,
@@ -162,41 +169,41 @@ impl<U: LengthUnit, K: KindMarker> TypedPeriapsisParam<U, K> {
 
     /// The periapsis distance.
     #[inline]
-    pub const fn periapsis_distance(&self) -> Quantity<U> {
+    pub const fn periapsis_distance(&self) -> Quantity<U, S> {
         self.inner.periapsis_distance()
     }
 
     /// The orbital eccentricity.
     #[inline]
-    pub const fn eccentricity(&self) -> f64 {
+    pub const fn eccentricity(&self) -> S {
         self.inner.eccentricity()
     }
 
     /// Returns the inner erased shape, dropping the compile-time kind marker.
     #[inline]
-    pub const fn into_inner(self) -> PeriapsisParam<U> {
+    pub const fn into_inner(self) -> PeriapsisParam<U, S> {
         self.inner
     }
 }
 
-impl<U: LengthUnit> TypedPeriapsisParam<U, Elliptic> {
+impl<U: LengthUnit, S: Real> TypedPeriapsisParam<U, Elliptic, S> {
     /// Converts to elliptic semi-major-axis form.
     ///
     /// Returns `None` if the derived semi-major axis overflows or becomes
     /// non-finite.
-    pub fn to_semi_major_axis(&self) -> Option<TypedSemiMajorAxisParam<U, Elliptic>> {
+    pub fn to_semi_major_axis(&self) -> Option<TypedSemiMajorAxisParam<U, Elliptic, S>> {
         self.inner
             .to_semi_major_axis()
             .map(TypedSemiMajorAxisParam::from_inner)
     }
 }
 
-impl<U: LengthUnit> TypedPeriapsisParam<U, Hyperbolic> {
+impl<U: LengthUnit, S: Real> TypedPeriapsisParam<U, Hyperbolic, S> {
     /// Converts to hyperbolic semi-major-axis form.
     ///
     /// Returns `None` if the derived semi-major axis overflows or becomes
     /// non-finite.
-    pub fn to_semi_major_axis(&self) -> Option<TypedSemiMajorAxisParam<U, Hyperbolic>> {
+    pub fn to_semi_major_axis(&self) -> Option<TypedSemiMajorAxisParam<U, Hyperbolic, S>> {
         self.inner
             .to_semi_major_axis()
             .map(TypedSemiMajorAxisParam::from_inner)
@@ -209,14 +216,14 @@ mod periapsis_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[derive(Serialize, Deserialize)]
-    #[serde(bound = "")]
-    struct PeriapsisParamProxy<U: LengthUnit> {
-        periapsis_distance: Quantity<U>,
-        eccentricity: f64,
+    #[serde(bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>"))]
+    struct PeriapsisParamProxy<U: LengthUnit, S: Real> {
+        periapsis_distance: Quantity<U, S>,
+        eccentricity: S,
     }
 
-    impl<U: LengthUnit> Serialize for PeriapsisParam<U> {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    impl<U: LengthUnit, S: Real + Serialize> Serialize for PeriapsisParam<U, S> {
+        fn serialize<Ser: Serializer>(&self, s: Ser) -> Result<Ser::Ok, Ser::Error> {
             PeriapsisParamProxy {
                 periapsis_distance: self.periapsis_distance,
                 eccentricity: self.eccentricity,
@@ -225,29 +232,29 @@ mod periapsis_serde {
         }
     }
 
-    impl<'de, U: LengthUnit> Deserialize<'de> for PeriapsisParam<U> {
+    impl<'de, U: LengthUnit, S: Real + Deserialize<'de>> Deserialize<'de> for PeriapsisParam<U, S> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            let proxy = PeriapsisParamProxy::<U>::deserialize(d)?;
+            let proxy = PeriapsisParamProxy::<U, S>::deserialize(d)?;
             PeriapsisParam::try_new(proxy.periapsis_distance, proxy.eccentricity)
                 .map_err(serde::de::Error::custom)
         }
     }
 
-    impl<U: LengthUnit, K: KindMarker> Serialize for TypedPeriapsisParam<U, K>
+    impl<U: LengthUnit, K: KindMarker, S: Real> Serialize for TypedPeriapsisParam<U, K, S>
     where
-        PeriapsisParam<U>: Serialize,
+        PeriapsisParam<U, S>: Serialize,
     {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        fn serialize<Ser: Serializer>(&self, s: Ser) -> Result<Ser::Ok, Ser::Error> {
             self.inner.serialize(s)
         }
     }
 
-    impl<'de, U: LengthUnit, K: KindMarker> Deserialize<'de> for TypedPeriapsisParam<U, K>
+    impl<'de, U: LengthUnit, K: KindMarker, S: Real> Deserialize<'de> for TypedPeriapsisParam<U, K, S>
     where
-        PeriapsisParam<U>: Deserialize<'de>,
+        PeriapsisParam<U, S>: Deserialize<'de>,
     {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            let inner = PeriapsisParam::<U>::deserialize(d)?;
+            let inner = PeriapsisParam::<U, S>::deserialize(d)?;
             if inner.kind() != K::conic_kind() {
                 return Err(serde::de::Error::custom(
                     "eccentricity does not match the expected conic kind",

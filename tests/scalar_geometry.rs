@@ -1,4 +1,4 @@
-//! Scalar-family coverage for Cartesian and planar geometry.
+//! Scalar-family coverage for affine and curvilinear geometry.
 
 use core::mem::size_of;
 
@@ -11,6 +11,10 @@ use qtty::Quantity;
 
 #[derive(Debug, Copy, Clone, ReferenceFrame)]
 struct Lab;
+
+impl affn::ellipsoid::HasEllipsoid for Lab {
+    type Ellipsoid = affn::ellipsoid::Wgs84;
+}
 
 #[derive(Debug, Copy, Clone, ReferenceCenter)]
 struct Origin;
@@ -129,11 +133,12 @@ mod rational {
         type R = Rational64;
         let a = Position::<Origin, Lab, Meter, R>::new(R::new(1, 3), R::new(1, 6), R::new(0, 1));
         let d = Displacement::<Lab, Meter, R>::new(R::new(1, 3), R::new(1, 3), R::new(0, 1));
-        let b = a + d;
+        let b = a.try_add_exact(&d).unwrap();
         assert_eq!(b.x().value(), R::new(2, 3));
         assert_eq!(b.y().value(), R::new(1, 2));
-        let back: Displacement<Lab, Meter, R> = b - a;
+        let back: Displacement<Lab, Meter, R> = b.try_sub_exact(&a).unwrap();
         assert_eq!(back, d);
+        assert_eq!(back.try_dot_exact(&d).unwrap().value(), R::new(2, 9));
     }
 }
 
@@ -174,10 +179,22 @@ fn try_dot_succeeds_for_ordinary_f64() {
 }
 
 #[test]
-fn try_dot_exact_keeps_ordinary_dot_only() {
+fn exact_dot_preserves_product_units_and_checks_intermediates() {
     let a = Vector::<Lab, Meter, i64>::new(1, 2, 3);
     let b = Vector::<Lab, Meter, i64>::new(4, 5, 6);
-    assert_eq!(a.dot(&b).value(), 32);
+    let product: Quantity<<Meter as qtty::unit::UnitMul<Meter>>::Output, i64> =
+        a.try_dot_exact(&b).unwrap();
+    assert_eq!(product.value(), 32);
+
+    let a = Vector::<Lab, Meter, i64>::new(i64::MAX, i64::MAX, 0);
+    let b = Vector::<Lab, Meter, i64>::new(2, 0, 0);
+    assert_eq!(a.try_dot_exact(&b), Err(ConversionError::Overflow));
+    let b = Vector::<Lab, Meter, i64>::new(1, 1, 0);
+    assert_eq!(a.try_dot_exact(&b), Err(ConversionError::Overflow));
+
+    let a = planar::Vector::<Lab, Meter, u32>::new(3, 4);
+    let b = planar::Vector::<Lab, Meter, u32>::new(1, 2);
+    assert_eq!(a.try_dot_exact(&b).unwrap().value(), 11);
 }
 
 #[test]
@@ -253,4 +270,206 @@ fn translation_and_rotation2_preserve_f32() {
 
     let r = Rotation2::<f32>::new(Quantity::new(0.0)).unwrap();
     assert_eq!(r.apply_array([1.0_f32, 2.0]), [1.0, 2.0]);
+}
+
+#[test]
+fn exact_affine_operations_check_overflow_without_losing_metadata() {
+    let point = Position::<Origin, Lab, Meter, i32>::new(i32::MAX, 1, 0);
+    let step = Displacement::<Lab, Meter, i32>::new(1, 0, 0);
+    assert!(matches!(
+        point.try_add_exact(&step),
+        Err(ConversionError::Overflow)
+    ));
+    let previous = point.try_sub_vector_exact(&step).unwrap();
+    assert_eq!(point.try_sub_exact(&previous).unwrap(), step);
+
+    let origin = planar::Position::<Origin, Lab, Meter, u32>::new(0, 0);
+    let step = planar::Displacement::<Lab, Meter, u32>::new(1, 2);
+    let point = origin.try_add_exact(&step).unwrap();
+    let delta = point.try_sub_exact(&origin).unwrap();
+    assert_eq!([delta.x(), delta.y()], [step.x(), step.y()]);
+    assert!(matches!(
+        origin.try_sub_vector_exact(&step),
+        Err(ConversionError::Overflow)
+    ));
+}
+
+#[test]
+fn exact_position_difference_checks_runtime_center_before_arithmetic() {
+    use affn::cartesian::ExactPositionDifferenceError;
+
+    #[derive(Debug, Copy, Clone)]
+    struct Site;
+    impl affn::centers::ReferenceCenter for Site {
+        type Params = u8;
+        fn center_name() -> &'static str {
+            "site"
+        }
+    }
+
+    type Point = Position<Site, Lab, Meter, i32>;
+    let a = Point::new_with_params(1, i32::MAX, 0, 0);
+    let b = Point::new_with_params(2, -1, 0, 0);
+    let c = Point::new_with_params(1, -1, 0, 0);
+    assert!(matches!(
+        a.try_sub_exact(&b),
+        Err(ExactPositionDifferenceError::CenterMismatch(_))
+    ));
+    assert!(matches!(
+        a.try_sub_exact(&c),
+        Err(ExactPositionDifferenceError::Arithmetic(
+            ConversionError::Overflow
+        ))
+    ));
+
+    let shifted = c.try_add_exact(&Displacement::new(1, 0, 0)).unwrap();
+    assert_eq!(*shifted.center_params(), 1);
+    assert_eq!(shifted.try_sub_exact(&c).unwrap().x().value(), 1);
+}
+
+#[test]
+fn signed_exact_translation_checks_inverse_application_and_composition() {
+    use affn::ops::{Translation2, Translation3};
+
+    let min = Translation3::<Meter, i32>::from_exact([i32::MIN, 2, 0].map(Quantity::new));
+    assert_eq!(min.try_inverse(), Err(ConversionError::Overflow));
+    assert_eq!(
+        min.try_apply_array([-1, 0, 0]),
+        Err(ConversionError::Overflow)
+    );
+    assert_eq!(min.try_compose(&min), Err(ConversionError::Overflow));
+
+    let shift = Translation2::<Meter, i32>::from_exact([3, -4].map(Quantity::new));
+    assert_eq!(
+        shift.try_to_unit::<Kilometer>(),
+        Err(ConversionError::PrecisionLoss)
+    );
+    let metric = Translation2::<Meter, i32>::from_exact([2000, -3000].map(Quantity::new));
+    assert_eq!(
+        *metric.try_to_unit::<Kilometer>().unwrap().as_array(),
+        [2, -3]
+    );
+    let inverse = shift.try_inverse().unwrap();
+    assert_eq!(shift.try_compose(&inverse).unwrap(), Translation2::ZERO);
+    let point = [10, 20].map(Quantity::new);
+    assert_eq!(
+        shift
+            .try_apply_quantities(point)
+            .unwrap()
+            .map(Quantity::value),
+        [13, 16]
+    );
+}
+
+#[test]
+fn spherical_f32_preserves_coordinates_through_pole_folding_and_cartesian_conversion() {
+    use affn::spherical;
+    use qtty::unit::{Degree, Radian};
+
+    let position = spherical::Position::<Origin, Lab, Kilometer, f32>::new_with_params(
+        (),
+        Quantity::new(135.0),
+        Quantity::new(0.0),
+        Quantity::new(2.0),
+    )
+    .unwrap();
+    assert_eq!(position.polar_angle().value(), 45.0);
+    assert_eq!(position.azimuth_angle().value(), 180.0);
+
+    let cartesian: Position<Origin, Lab, Kilometer, f32> = position.to_cartesian().unwrap();
+    let expected = 2.0_f32.sqrt();
+    assert!((cartesian.x().value() + expected).abs() < 5e-7);
+    assert!(cartesian.y().value().abs() < 5e-7);
+    assert!((cartesian.z().value() - expected).abs() < 5e-7);
+    let round_trip = cartesian.to_spherical().unwrap();
+    assert!((round_trip.radial_distance().value() - 2.0).abs() < 5e-7);
+    assert!(position.angular_separation(round_trip).value() < 2e-5);
+
+    let start = spherical::Direction::<Lab, f32>::try_from_canonical(
+        Quantity::<Degree, f32>::zero(),
+        Quantity::new(350.0),
+    )
+    .unwrap();
+    let east =
+        spherical::Direction::<Lab, f32>::try_new(Quantity::zero(), Quantity::new(370.0)).unwrap();
+    let bearing: Quantity<Radian, f32> = start.position_angle_to(&east).unwrap();
+    assert!((bearing.value() - core::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    let pole = Direction::<Lab, f32>::new(0.0, 0.0, 1.0)
+        .unwrap()
+        .to_spherical();
+    assert_eq!(pole.polar_angle().value(), 90.0);
+    assert_eq!(pole.azimuth_angle().value(), 0.0);
+    assert!(
+        spherical::Direction::<Lab, f32>::try_new(Quantity::new(f32::NAN), Quantity::zero())
+            .is_err()
+    );
+}
+
+#[test]
+fn ellipsoidal_f32_cartesian_conversion_matches_equator_and_checks_ambiguous_interior() {
+    use affn::ellipsoidal::{GeodeticError, Position as GeodeticPosition};
+
+    let point = GeodeticPosition::<Origin, Lab, Meter, f32>::new(
+        Quantity::new(0.0),
+        Quantity::new(0.0),
+        Quantity::new(100.0),
+    )
+    .unwrap();
+    let cart: Position<Origin, Lab, Meter, f32> = point.to_cartesian().unwrap();
+    assert_eq!(
+        cart.as_array().map(Quantity::value),
+        [6_378_237.0, 0.0, 0.0]
+    );
+    assert_eq!(GeodeticPosition::from_cartesian(&cart).unwrap(), point);
+
+    let outside = GeodeticPosition::<Origin, Lab, Meter, f32>::new(
+        Quantity::new(-17.89),
+        Quantity::new(28.76),
+        Quantity::new(2200.0),
+    )
+    .unwrap();
+    let cart: Position<Origin, Lab, Meter, f32> = outside.to_cartesian().unwrap();
+    let recovered: GeodeticPosition<Origin, Lab, Meter, f32> =
+        GeodeticPosition::from_cartesian(&cart).unwrap();
+    assert!((recovered.latitude().value() - 28.76).abs() < 1e-5);
+    assert!((recovered.longitude().value() + 17.89).abs() < 1e-5);
+    assert!((recovered.ellipsoidal_height().value() - 2200.0).abs() <= 2.0);
+
+    assert_eq!(
+        GeodeticPosition::<Origin, Lab, Meter, f32>::from_cartesian(
+            &Position::<Origin, Lab, Meter, f32>::CENTER
+        ),
+        Err(GeodeticError::AmbiguousInterior),
+    );
+}
+
+#[test]
+fn conic_f32_classification_and_conversion_preserve_the_scalar_and_orientation() {
+    use affn::conic::{ClassifiedPeriapsisParam, ConicOrientation, OrientedConic, PeriapsisParam};
+    use qtty::unit::Degree;
+
+    let shape = PeriapsisParam::<Kilometer, f32>::try_new(Quantity::new(2.0), 0.5).unwrap();
+    let ClassifiedPeriapsisParam::Elliptic(shape) = shape.classify() else {
+        panic!("e = 0.5 is elliptic");
+    };
+    let orientation = ConicOrientation::<Lab, f32>::try_new(
+        Quantity::new(30.0),
+        Quantity::new(365.0),
+        Quantity::new(-90.0),
+    )
+    .unwrap();
+    let conic = OrientedConic::new(shape, orientation)
+        .to_semi_major_axis()
+        .unwrap();
+    let axis: Quantity<Kilometer, f32> = conic.shape().semi_major_axis();
+    let longitude: Quantity<Degree, f32> = conic.orientation().longitude_of_ascending_node();
+    assert_eq!(axis.value(), 4.0);
+    assert_eq!(longitude.value(), 5.0);
+    assert_eq!(conic.orientation().argument_of_periapsis().value(), 270.0);
+    let near_parabolic =
+        PeriapsisParam::<Kilometer, f32>::try_new(Quantity::new(2.0), 1.0 + f32::EPSILON).unwrap();
+    assert!(matches!(
+        near_parabolic.classify(),
+        ClassifiedPeriapsisParam::Hyperbolic(_)
+    ));
 }

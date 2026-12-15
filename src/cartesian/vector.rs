@@ -53,7 +53,7 @@ use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::dimensionless::Ratio;
 use qtty::length::LengthUnit;
 use qtty::unit::{UnitDiv, UnitMul};
-use qtty::{Quantity, Real, Scalar, Unit};
+use qtty::{Exact, Quantity, Real, Scalar, Unit};
 
 use core::marker::PhantomData;
 use core::ops::{Add, Div, Mul, Neg, Sub};
@@ -307,26 +307,24 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U,
     }
 }
 
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Exact + ScalarUnitConvert> Vector<F, U, S> {
+    /// Computes an Exact dot product, reporting an unrepresentable product or
+    /// partial sum as a qtty conversion error.
+    #[inline]
+    pub fn try_dot_exact(
+        &self,
+        other: &Self,
+    ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, ConversionError> {
+        crate::components::try_dot_exact(*self.as_array(), *other.as_array())
+    }
+}
+
 impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vector<F, U, S> {
     /// Computes the dot product, reporting unrepresentable results.
     ///
-    /// Restricted to [`Real`] scalars so overflow is observable as a
-    /// non-finite running sum (qtty 0.9 has no checked quantity addition).
-    /// Non-finite components return
-    /// [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput).
-    /// Product overflow or a non-finite sum return
-    /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange).
-    ///
-    /// ```compile_fail
-    /// use affn::cartesian::Vector;
-    /// use affn::DeriveReferenceFrame as ReferenceFrame;
-    /// use qtty::unit::Meter;
-    /// #[derive(Debug, Copy, Clone, ReferenceFrame)]
-    /// struct Lab;
-    /// let a = Vector::<Lab, Meter, i64>::new(1, 2, 3);
-    /// let b = Vector::<Lab, Meter, i64>::new(4, 5, 6);
-    /// let _ = a.try_dot(&b);
-    /// ```
+    /// Non-finite components return [`crate::NumericalError::NonFiniteInput`].
+    /// Product overflow or a non-finite sum returns [`crate::NumericalError::OutOfRange`].
+    /// For Exact scalars use [`Self::try_dot_exact`].
     #[inline]
     pub fn try_dot(
         &self,

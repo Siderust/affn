@@ -3,53 +3,41 @@
 use crate::cartesian::xyz::XYZ;
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
+use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::unit::Meter;
-use qtty::{Quantity, Real, Unit};
+use qtty::{Exact, Quantity, Real, Scalar, Unit};
 
 /// A finite unit-typed translation in 3D space.
 ///
-/// Restricted to [`Real`] scalars so finiteness is well-defined and inversion
-/// uses checked floating-point negation (`numerical::negate`) rather than
-/// overflow-prone exact-integer arithmetic.
+/// Real offsets are checked for finiteness at construction. Exact offsets
+/// use checked arithmetic through the Exact methods.
 ///
 /// ```compile_fail
 /// use affn::{ops::Translation3, qtty::unit::Meter};
 /// let mut translation = Translation3::<Meter>::ZERO;
 /// translation.v[0] = f64::NAN;
 /// ```
-///
-/// ```compile_fail
-/// use affn::ops::Translation3;
-/// use qtty::unit::Meter;
-/// // Exact scalars are not a supported translation representation.
-/// let _ = Translation3::<Meter, i32>::ZERO;
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Translation3<U: Unit = Meter, S: Real = f64> {
+pub struct Translation3<U: Unit = Meter, S: Scalar = f64> {
     /// The translation vector components, in unit `U`.
     v: [S; 3],
     _unit: PhantomData<U>,
 }
 
-impl<U: Unit, S: Real> Translation3<U, S> {
+impl<U: Unit, S: Scalar> Translation3<U, S> {
     /// Zero translation (no displacement).
     pub const ZERO: Self = Self {
         v: [S::ZERO, S::ZERO, S::ZERO],
         _unit: PhantomData,
     };
 
-    /// Creates a translation without finiteness checks (crate-internal only).
+    /// Constructs an offset whose scalar values already satisfy its domain.
     #[inline]
     pub(crate) const fn from_array_unchecked(v: [S; 3]) -> Self {
         Self {
             v,
             _unit: PhantomData,
         }
-    }
-
-    #[inline]
-    pub(super) fn shift(&self, input: [S; 3]) -> [S; 3] {
-        crate::components::add(input, self.v)
     }
 
     /// Returns the translation as an array.
@@ -68,6 +56,13 @@ impl<U: Unit, S: Real> Translation3<U, S> {
     #[inline]
     pub fn as_xyz(&self) -> XYZ<S> {
         XYZ::from_array(self.v)
+    }
+}
+
+impl<U: Unit, S: Real> Translation3<U, S> {
+    #[inline]
+    pub(super) fn shift(&self, input: [S; 3]) -> [S; 3] {
+        crate::components::add(input, self.v)
     }
 
     /// Creates a new translation from raw component values in unit `U`.
@@ -146,7 +141,64 @@ impl<U: Unit, S: Real> Translation3<U, S> {
     }
 }
 
-impl<U: Unit, S: Real> Default for Translation3<U, S> {
+impl<U: Unit, S: Exact> Translation3<U, S> {
+    /// Constructs a translation from Exact components expressed in unit `U`.
+    #[must_use]
+    pub const fn from_exact(v: [Quantity<U, S>; 3]) -> Self {
+        Self::from_array_unchecked([v[0].value(), v[1].value(), v[2].value()])
+    }
+
+    /// Applies this Exact offset to typed coordinates, checking each sum.
+    pub fn try_apply_quantities(
+        &self,
+        point: [Quantity<U, S>; 3],
+    ) -> Result<[Quantity<U, S>; 3], ConversionError> {
+        crate::components::try_zip_exact(point, self.as_quantities(), Quantity::try_add)
+    }
+
+    /// Applies this Exact offset to values expressed in unit `U`.
+    pub fn try_apply_array(&self, point: [S; 3]) -> Result<[S; 3], ConversionError> {
+        self.try_apply_quantities(point.map(Quantity::new))
+            .map(|result| result.map(Quantity::value))
+    }
+
+    /// Composes Exact offsets, reporting overflow of any component.
+    pub fn try_compose(&self, other: &Self) -> Result<Self, ConversionError> {
+        self.try_apply_quantities(other.as_quantities())
+            .map(Self::from_exact)
+    }
+
+    /// Converts components to another unit under qtty's exact conversion policy.
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Translation3<U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        crate::components::try_to_unit(self.as_quantities()).map(Translation3::from_exact)
+    }
+
+    /// Returns the inverse of a signed Exact offset, or overflow if a
+    /// component cannot be negated.
+    ///
+    /// ```compile_fail
+    /// use affn::ops::Translation3;
+    /// use qtty::unit::Meter;
+    /// let _ = Translation3::<Meter, u32>::ZERO.try_inverse();
+    /// ```
+    pub fn try_inverse(&self) -> Result<Self, ConversionError>
+    where
+        S: core::ops::Neg<Output = S>,
+    {
+        let mut inverse = self.as_quantities();
+        for component in &mut inverse {
+            *component = component.try_neg()?;
+        }
+        Ok(Self::from_exact(inverse))
+    }
+}
+
+impl<U: Unit, S: Scalar> Default for Translation3<U, S> {
     fn default() -> Self {
         Self::ZERO
     }

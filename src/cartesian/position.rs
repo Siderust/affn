@@ -69,7 +69,7 @@ use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::length::LengthUnit;
-use qtty::{Quantity, Real, Scalar};
+use qtty::{Exact, Quantity, Real, Scalar, Transcendental};
 
 use core::marker::PhantomData;
 use core::ops::{Add, Sub};
@@ -110,6 +110,37 @@ impl core::fmt::Display for CenterParamsMismatchError {
 }
 
 impl core::error::Error for CenterParamsMismatchError {}
+
+/// Failure to compute a displacement between positions with Exact coordinates.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum ExactPositionDifferenceError {
+    /// The points use different runtime center parameters.
+    CenterMismatch(CenterParamsMismatchError),
+    /// A coordinate difference cannot be represented.
+    Arithmetic(ConversionError),
+}
+
+impl core::fmt::Display for ExactPositionDifferenceError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::CenterMismatch(error) => error.fmt(f),
+            Self::Arithmetic(error) => error.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for ExactPositionDifferenceError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::CenterMismatch(error) => Some(error),
+            #[cfg(feature = "std")]
+            Self::Arithmetic(error) => Some(error),
+            #[cfg(not(feature = "std"))]
+            Self::Arithmetic(_) => None,
+        }
+    }
+}
 
 /// An affine point in 3D Cartesian coordinates.
 ///
@@ -393,15 +424,12 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, 
     }
 }
 
-impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U, f64> {
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental> Position<C, F, U, S> {
     /// Converts this Cartesian position to spherical coordinates.
-    ///
-    /// Spherical canonicalization currently relies on qtty's `f64`-only angle
-    /// helpers, so this conversion is restricted to the default scalar.
     #[inline]
     pub fn to_spherical(
         &self,
-    ) -> Result<crate::spherical::Position<C, F, U>, crate::NumericalError> {
+    ) -> Result<crate::spherical::Position<C, F, U, S>, crate::NumericalError> {
         crate::spherical::Position::from_cartesian(self)
     }
 
@@ -410,7 +438,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit> Position<C, F, U, f64
     /// This is equivalent to `spherical_pos.to_cartesian()`.
     #[inline]
     pub fn from_spherical(
-        sph: &crate::spherical::Position<C, F, U>,
+        sph: &crate::spherical::Position<C, F, U, S>,
     ) -> Result<Self, crate::NumericalError> {
         sph.to_cartesian()
     }
@@ -504,6 +532,45 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
             });
         }
         Ok(Displacement::from_xyz(self.xyz - other.xyz))
+    }
+}
+
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Exact> Position<C, F, U, S> {
+    /// Translates this point by an Exact displacement, checking each sum.
+    pub fn try_add_exact(&self, rhs: &Displacement<F, U, S>) -> Result<Self, ConversionError> {
+        let coordinates =
+            crate::components::try_zip_exact(*self.as_array(), *rhs.as_array(), Quantity::try_add)?;
+        Ok(Self::from_array(self.center_params.clone(), coordinates))
+    }
+
+    /// Translates this point backwards by an Exact displacement, checking each difference.
+    pub fn try_sub_vector_exact(
+        &self,
+        rhs: &Displacement<F, U, S>,
+    ) -> Result<Self, ConversionError> {
+        let coordinates =
+            crate::components::try_zip_exact(*self.as_array(), *rhs.as_array(), Quantity::try_sub)?;
+        Ok(Self::from_array(self.center_params.clone(), coordinates))
+    }
+
+    /// Computes an Exact displacement after checking that the center parameters match.
+    pub fn try_sub_exact(
+        &self,
+        rhs: &Self,
+    ) -> Result<Displacement<F, U, S>, ExactPositionDifferenceError>
+    where
+        C::Params: PartialEq,
+    {
+        if self.center_params != rhs.center_params {
+            return Err(ExactPositionDifferenceError::CenterMismatch(
+                CenterParamsMismatchError {
+                    operation: "try_sub_exact (Position - Position)",
+                },
+            ));
+        }
+        crate::components::try_zip_exact(*self.as_array(), *rhs.as_array(), Quantity::try_sub)
+            .map(Displacement::from_array)
+            .map_err(ExactPositionDifferenceError::Arithmetic)
     }
 }
 

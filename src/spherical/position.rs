@@ -44,14 +44,13 @@
 
 use crate::centers;
 use crate::frames;
-use qtty::angular::Degrees;
 use qtty::length::LengthUnit;
-use qtty::unit::Radian;
-use qtty::Quantity;
-#[cfg(not(feature = "std"))]
-use qtty::Real;
+use qtty::unit::{Degree, Radian};
+use qtty::{Quantity, Real, Transcendental};
 
 use core::marker::PhantomData;
+
+type Angle<S> = Quantity<Degree, S>;
 
 // Serde implementations in separate module
 #[cfg(feature = "serde")]
@@ -61,7 +60,7 @@ mod position_serde;
 /// A spherical **position** (center + frame + distance).
 ///
 /// This is the fundamental spherical coordinate type.
-/// Spherical directions are represented separately by [`super::direction::Direction<F>`]
+/// Spherical directions are represented separately by [`super::direction::Direction<F, S>`]
 /// and intentionally have **no** reference center.
 ///
 /// # Type Parameters
@@ -74,19 +73,24 @@ mod position_serde;
 /// `U` must be a [`LengthUnit`], not just any `Unit`. This ensures that spherical
 /// positions always represent physical locations with a meaningful distance.
 #[derive(Debug, Clone, Copy)]
-pub struct Position<C: centers::ReferenceCenter, F: frames::ReferenceFrame, U: LengthUnit> {
+pub struct Position<
+    C: centers::ReferenceCenter,
+    F: frames::ReferenceFrame,
+    U: LengthUnit,
+    S: Real = f64,
+> {
     /// Polar angle (θ) - latitude, declination, or altitude, in degrees.
-    polar: Degrees,
+    polar: Angle<S>,
     /// Azimuthal angle (φ) - longitude, right ascension, or azimuth, in degrees.
-    azimuth: Degrees,
+    azimuth: Angle<S>,
     /// Radial distance from the origin.
-    distance: Quantity<U>,
+    distance: Quantity<U, S>,
 
     center_params: C::Params,
     _frame: PhantomData<F>,
 }
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S: Real> Position<C, F, U, S>
 where
     C: centers::ReferenceCenter,
     F: frames::ReferenceFrame,
@@ -98,9 +102,9 @@ where
     /// Prefer [`Position::new_with_params`] when inputs may be out of range.
     pub(crate) const fn new_unchecked_with_params(
         center_params: C::Params,
-        polar: Degrees,
-        azimuth: Degrees,
-        distance: Quantity<U>,
+        polar: Angle<S>,
+        azimuth: Angle<S>,
+        distance: Quantity<U, S>,
     ) -> Self {
         Self {
             polar,
@@ -115,9 +119,9 @@ where
     /// and a finite nonnegative radius.
     pub fn from_canonical_with_params(
         center_params: C::Params,
-        polar: Degrees,
-        azimuth: Degrees,
-        distance: Quantity<U>,
+        polar: Angle<S>,
+        azimuth: Angle<S>,
+        distance: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         Self::validate_coordinates(polar, azimuth, distance)?;
         Ok(Self::new_unchecked_with_params(
@@ -128,29 +132,27 @@ where
         ))
     }
 
-    const fn validate_coordinates(
-        polar: Degrees,
-        azimuth: Degrees,
-        distance: Quantity<U>,
+    fn validate_coordinates(
+        polar: Angle<S>,
+        azimuth: Angle<S>,
+        distance: Quantity<U, S>,
     ) -> Result<(), crate::NumericalError> {
-        if let Err(error) = super::Direction::<F>::from_canonical(polar, azimuth) {
-            return Err(error);
-        }
-        crate::numerical::validate_radius_f64(distance.value())
+        super::Direction::<F, S>::try_from_canonical(polar, azimuth)?;
+        crate::numerical::validate_radius(distance.value())
     }
 
     /// Returns the canonical polar angle.
-    pub const fn polar_angle(&self) -> Degrees {
+    pub const fn polar_angle(&self) -> Angle<S> {
         self.polar
     }
 
     /// Returns the canonical azimuth.
-    pub const fn azimuth_angle(&self) -> Degrees {
+    pub const fn azimuth_angle(&self) -> Angle<S> {
         self.azimuth
     }
 
     /// Returns the radial distance from the reference center.
-    pub const fn radial_distance(&self) -> Quantity<U> {
+    pub const fn radial_distance(&self) -> Quantity<U, S> {
         self.distance
     }
 
@@ -162,16 +164,19 @@ where
     ///   antipodal direction.
     pub fn new_with_params(
         center_params: C::Params,
-        polar: Degrees,
-        azimuth: Degrees,
-        distance: Quantity<U>,
+        polar: Angle<S>,
+        azimuth: Angle<S>,
+        distance: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         if !polar.value().is_finite() || !azimuth.value().is_finite() {
             return Err(crate::NumericalError::NonFiniteInput);
         }
-        let (polar, azimuth) = if distance.value() < 0.0 {
+        let (polar, azimuth) = if distance.value() < S::ZERO {
             let azimuth = super::canonicalize_azimuth(azimuth);
-            super::canonicalize_polar_azimuth(-polar, azimuth + Degrees::new(180.0))
+            super::canonicalize_polar_azimuth(
+                Angle::zero() - polar,
+                azimuth + Angle::<S>::half_turn(),
+            )
         } else {
             super::canonicalize_polar_azimuth(polar, azimuth)
         };
@@ -185,22 +190,27 @@ where
 
     /// Calculates the angular separation between this position and another
     /// using the Vincenty formula (numerically stable).
-    pub fn angular_separation(&self, other: Self) -> Degrees {
+    pub fn angular_separation(&self, other: Self) -> Angle<S>
+    where
+        S: Transcendental,
+    {
         super::angular_separation_impl(self.polar, self.azimuth, other.polar, other.azimuth)
     }
 
     /// Extracts the corresponding spherical **direction** (frame-only).
     #[must_use]
-    pub fn direction(&self) -> super::direction::Direction<F> {
+    pub fn direction(&self) -> super::direction::Direction<F, S> {
         super::direction::Direction::new_unchecked(self.polar, self.azimuth)
     }
 
     /// Converts to Cartesian coordinates in the same frame, center and unit.
     /// Polar angle is latitude-like and azimuth is measured from +X toward +Y.
     /// At zero radius the angles do not affect the Cartesian coordinates.
-    pub fn to_cartesian(&self) -> Result<crate::cartesian::Position<C, F, U>, crate::NumericalError>
+    pub fn to_cartesian(
+        &self,
+    ) -> Result<crate::cartesian::Position<C, F, U, S>, crate::NumericalError>
     where
-        F: frames::ReferenceFrame,
+        S: Transcendental,
     {
         if !self.polar.value().is_finite()
             || !self.azimuth.value().is_finite()
@@ -208,7 +218,7 @@ where
         {
             return Err(crate::NumericalError::NonFiniteInput);
         }
-        if self.distance.value() < 0.0 {
+        if self.distance.value() < S::ZERO {
             return Err(crate::NumericalError::InvalidCoordinates);
         }
         let polar_rad = self.polar.to::<Radian>();
@@ -218,7 +228,7 @@ where
         let y = self.distance * azimuth_rad.sin() * polar_rad.cos();
         let z = self.distance * polar_rad.sin();
 
-        Ok(crate::cartesian::Position::<C, F, U>::new_with_params(
+        Ok(crate::cartesian::Position::<C, F, U, S>::new_with_params(
             self.center_params.clone(),
             x,
             y,
@@ -230,10 +240,10 @@ where
     /// preserving frame, center parameters and unit.
     /// At the origin both angles are zero. On the polar axis, azimuth is zero.
     pub fn from_cartesian(
-        cart: &crate::cartesian::Position<C, F, U>,
+        cart: &crate::cartesian::Position<C, F, U, S>,
     ) -> Result<Self, crate::NumericalError>
     where
-        F: frames::ReferenceFrame,
+        S: Transcendental,
     {
         if !cart.is_finite() {
             return Err(crate::NumericalError::NonFiniteInput);
@@ -255,7 +265,7 @@ where
     }
 }
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S: Real> Position<C, F, U, S>
 where
     C: centers::ReferenceCenter<Params = ()>,
     F: frames::ReferenceFrame,
@@ -267,18 +277,18 @@ where
     /// Frame-specific `new` constructors generated by `#[derive(ReferenceFrame)]`
     /// canonicalize automatically and are preferred where available.
     pub(crate) const fn new_unchecked(
-        polar: Degrees,
-        azimuth: Degrees,
-        distance: Quantity<U>,
+        polar: Angle<S>,
+        azimuth: Angle<S>,
+        distance: Quantity<U, S>,
     ) -> Self {
         Self::new_unchecked_with_params((), polar, azimuth, distance)
     }
 
     /// Constructs a position with canonical angles and a finite nonnegative radius.
-    pub const fn from_canonical(
-        polar: Degrees,
-        azimuth: Degrees,
-        distance: Quantity<U>,
+    pub fn try_from_canonical(
+        polar: Angle<S>,
+        azimuth: Angle<S>,
+        distance: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         match Self::validate_coordinates(polar, azimuth, distance) {
             Ok(()) => Ok(Self::new_unchecked(polar, azimuth, distance)),
@@ -287,14 +297,10 @@ where
     }
 
     /// The *origin* of this coordinate system (all angles 0, radius 0). AKA Null Vector.
-    pub const CENTER: Self = Self::new_unchecked(
-        Degrees::new(0.0),
-        Degrees::new(0.0),
-        Quantity::<U>::new(0.0),
-    );
+    pub const CENTER: Self = Self::new_unchecked(Angle::zero(), Angle::zero(), Quantity::zero());
 }
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S: Real> Position<C, F, U, S>
 where
     C: centers::ReferenceCenter,
     F: frames::ReferenceFrame,
@@ -307,10 +313,10 @@ where
     /// Only available when the center has no runtime parameters (`C::Params = ()`).
     /// For parameterized centers convert to Cartesian and use
     /// [`Position::try_distance_to`](crate::cartesian::Position::try_distance_to).
-    pub fn distance_to(&self, other: &Self) -> Result<Quantity<U>, crate::NumericalError>
+    pub fn distance_to(&self, other: &Self) -> Result<Quantity<U, S>, crate::NumericalError>
     where
         C: centers::ReferenceCenter<Params = ()>,
-        F: frames::ReferenceFrame,
+        S: Transcendental,
     {
         let delta = self.to_cartesian()? - other.to_cartesian()?;
         let [x, y, z] = delta.as_array().map(Quantity::value);
@@ -322,14 +328,37 @@ where
     }
 }
 
+impl<C, F, U> Position<C, F, U>
+where
+    C: centers::ReferenceCenter<Params = ()>,
+    F: frames::ReferenceFrame,
+    U: LengthUnit,
+{
+    /// Constructs an f64 position from canonical coordinates in a const context.
+    pub const fn from_canonical(
+        polar: Angle<f64>,
+        azimuth: Angle<f64>,
+        distance: Quantity<U>,
+    ) -> Result<Self, crate::NumericalError> {
+        if let Err(error) = super::Direction::<F>::from_canonical(polar, azimuth) {
+            return Err(error);
+        }
+        match crate::numerical::validate_radius_f64(distance.value()) {
+            Ok(()) => Ok(Self::new_unchecked(polar, azimuth, distance)),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 impl_quantity_fmt_triplet! {
-    impl[C, F, U] for Position<C, F, U>
+    impl[C, F, U, S] for Position<C, F, U, S>
     where {
         C: centers::ReferenceCenter,
         F: frames::ReferenceFrame,
         U: LengthUnit,
+        S: Real,
     },
-    fmt_each: { Quantity<U>, },
+    fmt_each: { Angle<S>, Quantity<U, S>, },
     |this, f, FmtOne| {
         let (polar_name, azimuth_name, distance_name) =
             F::spherical_names().unwrap_or(("\u{03b8}", "\u{03c6}", "r"));
@@ -355,6 +384,7 @@ impl_quantity_fmt_triplet! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qtty::angular::Degrees;
     // Import the derives and traits
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use core::f64::consts::SQRT_2;

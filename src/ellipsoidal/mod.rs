@@ -22,8 +22,7 @@
 //! By using a dedicated `ellipsoidal::Position`, callers must go through an
 //! explicit, ellipsoid-aware conversion.
 
-#[cfg(not(feature = "std"))]
-use qtty::Scalar;
+use qtty::{unit::Degree, Quantity, Real};
 
 pub mod position;
 pub use position::{GeodeticConvergenceError, GeodeticError, Position};
@@ -36,15 +35,19 @@ pub use position::{GeodeticConvergenceError, GeodeticError, Position};
 ///
 /// - `lon` → `[-180°, +180°)`
 /// - `lat` → `[-90°, +90°]` (pole-crossing reflected into longitude)
-pub(crate) fn normalize_lon_lat(lon_deg: f64, lat_deg: f64) -> (f64, f64) {
-    let mut lat = (lat_deg.rem_euclid(360.0) + 90.0).rem_euclid(360.0) - 90.0;
-    let mut lon = lon_deg.rem_euclid(360.0);
-
-    if lat > 90.0 {
-        lat = 180.0 - lat;
-        lon += 180.0;
+pub(crate) fn normalize_lon_lat<S: Real>(
+    lon: Quantity<Degree, S>,
+    lat: Quantity<Degree, S>,
+) -> (Quantity<Degree, S>, Quantity<Degree, S>) {
+    let lat = lat.wrap_signed();
+    let lon = lon.wrap_signed_lo();
+    let quarter = Quantity::<Degree, S>::quarter_turn();
+    let half = Quantity::<Degree, S>::half_turn();
+    if lat > quarter {
+        ((lon + half).wrap_signed_lo(), half - lat)
+    } else if lat < Quantity::zero() - quarter {
+        ((lon + half).wrap_signed_lo(), Quantity::zero() - half - lat)
+    } else {
+        (lon, lat)
     }
-
-    lon = (lon + 180.0).rem_euclid(360.0) - 180.0;
-    (lon, lat)
 }

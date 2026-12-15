@@ -373,20 +373,15 @@ impl<F: ReferenceFrame, S: Transcendental> Direction<F, S> {
 // Spherical Conversion
 // =============================================================================
 
-impl<F: ReferenceFrame> Direction<F> {
+impl<F: ReferenceFrame, S: Transcendental> Direction<F, S> {
     /// Converts this Cartesian direction to spherical coordinates.
     ///
     /// Returns a spherical direction with polar (latitude) and azimuth (longitude)
     /// angles in degrees. Angles are canonicalized to:
     /// - polar in `[-90°, +90°]`
     /// - azimuth in `[0°, 360°)`
-    ///
-    /// Spherical coordinates are `f64`-only because qtty's angle
-    /// canonicalization is defined for `f64`.
-    pub fn to_spherical(&self) -> crate::spherical::Direction<F> {
-        let (_, polar, azimuth) =
-            crate::spherical::xyz_to_spherical_angles(self.x(), self.y(), self.z());
-        crate::spherical::Direction::<F>::new_unchecked(polar, azimuth)
+    pub fn to_spherical(&self) -> crate::spherical::Direction<F, S> {
+        crate::spherical::Direction::from_cartesian(self)
     }
 }
 

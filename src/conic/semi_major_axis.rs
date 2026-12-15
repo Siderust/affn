@@ -4,7 +4,7 @@ use core::marker::PhantomData;
 
 use qtty::length::LengthUnit;
 use qtty::unit::Meter;
-use qtty::Quantity;
+use qtty::{Quantity, Real};
 
 use super::internal::{
     classify_eccentricity_unchecked, validate_eccentricity, validate_positive_length,
@@ -18,19 +18,21 @@ use super::{
 ///
 /// Only valid for non-parabolic conics (`e != 1`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SemiMajorAxisParam<U: LengthUnit = Meter> {
-    semi_major_axis: Quantity<U>,
-    eccentricity: f64,
+pub struct SemiMajorAxisParam<U: LengthUnit = Meter, S: Real = f64> {
+    semi_major_axis: Quantity<U, S>,
+    eccentricity: S,
 }
 
-impl<U: LengthUnit> sealed::ConicShapeSealed for SemiMajorAxisParam<U> {}
+impl<U: LengthUnit, S: Real> sealed::ConicShapeSealed for SemiMajorAxisParam<U, S> {}
 
-impl<U: LengthUnit> ConicShape for SemiMajorAxisParam<U> {
+impl<U: LengthUnit, S: Real> ConicShape for SemiMajorAxisParam<U, S> {
+    type Scalar = S;
+
     fn shape_name() -> &'static str {
         "semi_major_axis"
     }
 
-    fn eccentricity(&self) -> f64 {
+    fn eccentricity(&self) -> S {
         self.eccentricity
     }
 
@@ -39,18 +41,18 @@ impl<U: LengthUnit> ConicShape for SemiMajorAxisParam<U> {
     }
 }
 
-impl<U: LengthUnit> SemiMajorAxisParam<U> {
+impl<U: LengthUnit, S: Real> SemiMajorAxisParam<U, S> {
     /// Constructs a validated semi-major-axis-based conic shape.
     ///
     /// `semi_major_axis` must be finite and strictly positive, and
     /// `eccentricity` must be finite, non-negative, and not equal to `1`.
     pub fn try_new(
-        semi_major_axis: Quantity<U>,
-        eccentricity: f64,
+        semi_major_axis: Quantity<U, S>,
+        eccentricity: S,
     ) -> Result<Self, ConicValidationError> {
         validate_positive_length(semi_major_axis, ConicValidationError::InvalidSemiMajorAxis)?;
         validate_eccentricity(eccentricity)?;
-        if eccentricity == 1.0 {
+        if eccentricity == S::ONE {
             return Err(ConicValidationError::ParabolicSemiMajorAxis);
         }
         Ok(Self {
@@ -63,7 +65,7 @@ impl<U: LengthUnit> SemiMajorAxisParam<U> {
     ///
     /// The caller must ensure the same invariants enforced by
     /// [`try_new`](Self::try_new), including `e != 1`.
-    pub const fn new_unchecked(semi_major_axis: Quantity<U>, eccentricity: f64) -> Self {
+    pub const fn new_unchecked(semi_major_axis: Quantity<U, S>, eccentricity: S) -> Self {
         Self {
             semi_major_axis,
             eccentricity,
@@ -72,13 +74,13 @@ impl<U: LengthUnit> SemiMajorAxisParam<U> {
 
     /// The semi-major axis.
     #[inline]
-    pub const fn semi_major_axis(&self) -> Quantity<U> {
+    pub const fn semi_major_axis(&self) -> Quantity<U, S> {
         self.semi_major_axis
     }
 
     /// The orbital eccentricity.
     #[inline]
-    pub const fn eccentricity(&self) -> f64 {
+    pub const fn eccentricity(&self) -> S {
         self.eccentricity
     }
 
@@ -86,17 +88,17 @@ impl<U: LengthUnit> SemiMajorAxisParam<U> {
     ///
     /// Returns `None` for any non-finite or non-positive derived periapsis
     /// distance.
-    pub fn to_periapsis(&self) -> Option<PeriapsisParam<U>> {
+    pub fn to_periapsis(&self) -> Option<PeriapsisParam<U, S>> {
         let e = self.eccentricity;
-        let q = self.semi_major_axis * (1.0 - e).abs();
-        if !q.is_finite() || q <= Quantity::new(0.0) {
+        let q = self.semi_major_axis * (S::ONE - e).abs();
+        if !q.is_finite() || q <= Quantity::zero() {
             return None;
         }
         Some(PeriapsisParam::new_unchecked(q, e))
     }
 
     /// Classifies this shape, returning a kind-typed wrapper with identical data.
-    pub fn classify(self) -> ClassifiedSemiMajorAxisParam<U> {
+    pub fn classify(self) -> ClassifiedSemiMajorAxisParam<U, S> {
         match self.kind() {
             ConicKind::Elliptic => {
                 ClassifiedSemiMajorAxisParam::Elliptic(TypedSemiMajorAxisParam::from_inner(self))
@@ -113,32 +115,36 @@ impl<U: LengthUnit> SemiMajorAxisParam<U> {
 
 /// Result of classifying an erased `SemiMajorAxisParam`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ClassifiedSemiMajorAxisParam<U: LengthUnit = Meter> {
+pub enum ClassifiedSemiMajorAxisParam<U: LengthUnit = Meter, S: Real = f64> {
     /// Elliptic conic (`0 <= e < 1`).
-    Elliptic(TypedSemiMajorAxisParam<U, Elliptic>),
+    Elliptic(TypedSemiMajorAxisParam<U, Elliptic, S>),
     /// Hyperbolic conic (`e > 1`).
-    Hyperbolic(TypedSemiMajorAxisParam<U, Hyperbolic>),
+    Hyperbolic(TypedSemiMajorAxisParam<U, Hyperbolic, S>),
 }
 
 /// Semi-major-axis parameterisation branded with a non-parabolic kind `K`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TypedSemiMajorAxisParam<U: LengthUnit, K: NonParabolicKindMarker> {
-    inner: SemiMajorAxisParam<U>,
+pub struct TypedSemiMajorAxisParam<U: LengthUnit, K: NonParabolicKindMarker, S: Real = f64> {
+    inner: SemiMajorAxisParam<U, S>,
     _kind: PhantomData<K>,
 }
 
-impl<U: LengthUnit, K: NonParabolicKindMarker> sealed::ConicShapeSealed
-    for TypedSemiMajorAxisParam<U, K>
+impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> sealed::ConicShapeSealed
+    for TypedSemiMajorAxisParam<U, K, S>
 {
 }
 
-impl<U: LengthUnit, K: NonParabolicKindMarker> ConicShape for TypedSemiMajorAxisParam<U, K> {
+impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> ConicShape
+    for TypedSemiMajorAxisParam<U, K, S>
+{
+    type Scalar = S;
+
     fn shape_name() -> &'static str {
         "semi_major_axis"
     }
 
-    fn eccentricity(&self) -> f64 {
+    fn eccentricity(&self) -> S {
         self.inner.eccentricity()
     }
 
@@ -147,9 +153,9 @@ impl<U: LengthUnit, K: NonParabolicKindMarker> ConicShape for TypedSemiMajorAxis
     }
 }
 
-impl<U: LengthUnit, K: NonParabolicKindMarker> TypedSemiMajorAxisParam<U, K> {
+impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> TypedSemiMajorAxisParam<U, K, S> {
     /// Wraps an erased semi-major-axis shape that is already known to match `K`.
-    pub(super) const fn from_inner(inner: SemiMajorAxisParam<U>) -> Self {
+    pub(super) const fn from_inner(inner: SemiMajorAxisParam<U, S>) -> Self {
         Self {
             inner,
             _kind: PhantomData,
@@ -160,7 +166,7 @@ impl<U: LengthUnit, K: NonParabolicKindMarker> TypedSemiMajorAxisParam<U, K> {
     ///
     /// Intended for `const` contexts where the eccentricity is a known-correct
     /// compile-time constant. For all other cases prefer [`new`](Self::new).
-    pub const fn new_unchecked(inner: SemiMajorAxisParam<U>) -> Self {
+    pub const fn new_unchecked(inner: SemiMajorAxisParam<U, S>) -> Self {
         Self {
             inner,
             _kind: PhantomData,
@@ -171,7 +177,7 @@ impl<U: LengthUnit, K: NonParabolicKindMarker> TypedSemiMajorAxisParam<U, K> {
     ///
     /// Prefer this over [`new_unchecked`](Self::new_unchecked) whenever the kind
     /// is only known at runtime.
-    pub fn new(inner: SemiMajorAxisParam<U>) -> Option<Self> {
+    pub fn new(inner: SemiMajorAxisParam<U, S>) -> Option<Self> {
         if inner.kind() == K::conic_kind() {
             Some(Self {
                 inner,
@@ -184,19 +190,19 @@ impl<U: LengthUnit, K: NonParabolicKindMarker> TypedSemiMajorAxisParam<U, K> {
 
     /// The semi-major axis.
     #[inline]
-    pub const fn semi_major_axis(&self) -> Quantity<U> {
+    pub const fn semi_major_axis(&self) -> Quantity<U, S> {
         self.inner.semi_major_axis()
     }
 
     /// The orbital eccentricity.
     #[inline]
-    pub const fn eccentricity(&self) -> f64 {
+    pub const fn eccentricity(&self) -> S {
         self.inner.eccentricity()
     }
 
     /// Returns the inner erased shape, dropping the compile-time kind marker.
     #[inline]
-    pub const fn into_inner(self) -> SemiMajorAxisParam<U> {
+    pub const fn into_inner(self) -> SemiMajorAxisParam<U, S> {
         self.inner
     }
 
@@ -204,7 +210,7 @@ impl<U: LengthUnit, K: NonParabolicKindMarker> TypedSemiMajorAxisParam<U, K> {
     ///
     /// Returns `None` if the derived periapsis distance overflows or becomes
     /// non-finite.
-    pub fn to_periapsis(&self) -> Option<TypedPeriapsisParam<U, K>> {
+    pub fn to_periapsis(&self) -> Option<TypedPeriapsisParam<U, K, S>> {
         self.inner
             .to_periapsis()
             .map(TypedPeriapsisParam::from_inner)
@@ -217,14 +223,14 @@ mod semi_major_axis_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     #[derive(Serialize, Deserialize)]
-    #[serde(bound = "")]
-    struct SemiMajorAxisParamProxy<U: LengthUnit> {
-        semi_major_axis: Quantity<U>,
-        eccentricity: f64,
+    #[serde(bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>"))]
+    struct SemiMajorAxisParamProxy<U: LengthUnit, S: Real> {
+        semi_major_axis: Quantity<U, S>,
+        eccentricity: S,
     }
 
-    impl<U: LengthUnit> Serialize for SemiMajorAxisParam<U> {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    impl<U: LengthUnit, S: Real + Serialize> Serialize for SemiMajorAxisParam<U, S> {
+        fn serialize<Ser: Serializer>(&self, s: Ser) -> Result<Ser::Ok, Ser::Error> {
             SemiMajorAxisParamProxy {
                 semi_major_axis: self.semi_major_axis,
                 eccentricity: self.eccentricity,
@@ -233,30 +239,31 @@ mod semi_major_axis_serde {
         }
     }
 
-    impl<'de, U: LengthUnit> Deserialize<'de> for SemiMajorAxisParam<U> {
+    impl<'de, U: LengthUnit, S: Real + Deserialize<'de>> Deserialize<'de> for SemiMajorAxisParam<U, S> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            let proxy = SemiMajorAxisParamProxy::<U>::deserialize(d)?;
+            let proxy = SemiMajorAxisParamProxy::<U, S>::deserialize(d)?;
             SemiMajorAxisParam::try_new(proxy.semi_major_axis, proxy.eccentricity)
                 .map_err(serde::de::Error::custom)
         }
     }
 
-    impl<U: LengthUnit, K: NonParabolicKindMarker> Serialize for TypedSemiMajorAxisParam<U, K>
+    impl<U: LengthUnit, K: NonParabolicKindMarker, S: Real> Serialize
+        for TypedSemiMajorAxisParam<U, K, S>
     where
-        SemiMajorAxisParam<U>: Serialize,
+        SemiMajorAxisParam<U, S>: Serialize,
     {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        fn serialize<Ser: Serializer>(&self, s: Ser) -> Result<Ser::Ok, Ser::Error> {
             self.inner.serialize(s)
         }
     }
 
-    impl<'de, U: LengthUnit, K: NonParabolicKindMarker> Deserialize<'de>
-        for TypedSemiMajorAxisParam<U, K>
+    impl<'de, U: LengthUnit, K: NonParabolicKindMarker, S: Real> Deserialize<'de>
+        for TypedSemiMajorAxisParam<U, K, S>
     where
-        SemiMajorAxisParam<U>: Deserialize<'de>,
+        SemiMajorAxisParam<U, S>: Deserialize<'de>,
     {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            let inner = SemiMajorAxisParam::<U>::deserialize(d)?;
+            let inner = SemiMajorAxisParam::<U, S>::deserialize(d)?;
             if inner.kind() != K::conic_kind() {
                 return Err(serde::de::Error::custom(
                     "eccentricity does not match the expected conic kind",

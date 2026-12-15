@@ -5,8 +5,6 @@ use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
 use qtty::Quantity;
-#[cfg(not(feature = "std"))]
-use qtty::Real;
 
 /// Computes the line-of-sight direction from an observer to a target.
 ///
@@ -118,12 +116,11 @@ where
     U: LengthUnit,
 {
     let displacement: Displacement<F, U> = target - observer;
-    let [x, y, z] = displacement.as_array().map(Quantity::value);
-    let distance = x.hypot(y).hypot(z);
+    let distance = displacement.magnitude();
     if !distance.is_finite() {
         return Err(crate::NumericalError::OutOfRange);
     }
-    Ok((displacement.normalize()?, Quantity::new(distance)))
+    Ok((displacement.normalize()?, distance))
 }
 
 #[cfg(test)]

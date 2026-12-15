@@ -131,19 +131,22 @@ pub use semi_major_axis::{
 };
 
 /// Shorthand for an elliptic oriented conic expressed with periapsis distance.
-pub type EllipticPeriapsis<U, F> = OrientedConic<TypedPeriapsisParam<U, Elliptic>, F>;
+pub type EllipticPeriapsis<U, F, S = f64> = OrientedConic<TypedPeriapsisParam<U, Elliptic, S>, F>;
 
 /// Shorthand for a parabolic oriented conic expressed with periapsis distance.
-pub type ParabolicPeriapsis<U, F> = OrientedConic<TypedPeriapsisParam<U, Parabolic>, F>;
+pub type ParabolicPeriapsis<U, F, S = f64> = OrientedConic<TypedPeriapsisParam<U, Parabolic, S>, F>;
 
 /// Shorthand for a hyperbolic oriented conic expressed with periapsis distance.
-pub type HyperbolicPeriapsis<U, F> = OrientedConic<TypedPeriapsisParam<U, Hyperbolic>, F>;
+pub type HyperbolicPeriapsis<U, F, S = f64> =
+    OrientedConic<TypedPeriapsisParam<U, Hyperbolic, S>, F>;
 
 /// Shorthand for an elliptic oriented conic expressed with semi-major axis.
-pub type EllipticSemiMajorAxis<U, F> = OrientedConic<TypedSemiMajorAxisParam<U, Elliptic>, F>;
+pub type EllipticSemiMajorAxis<U, F, S = f64> =
+    OrientedConic<TypedSemiMajorAxisParam<U, Elliptic, S>, F>;
 
 /// Shorthand for a hyperbolic oriented conic expressed with semi-major axis.
-pub type HyperbolicSemiMajorAxis<U, F> = OrientedConic<TypedSemiMajorAxisParam<U, Hyperbolic>, F>;
+pub type HyperbolicSemiMajorAxis<U, F, S = f64> =
+    OrientedConic<TypedSemiMajorAxisParam<U, Hyperbolic, S>, F>;
 
 #[cfg(test)]
 mod tests;
