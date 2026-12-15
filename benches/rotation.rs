@@ -359,6 +359,24 @@ fn bench_rotation_representations(c: &mut Criterion) {
                 .apply_array(black_box(vector))
         })
     });
+    group.bench_function("quaternion_slerp", |b| {
+        b.iter(|| {
+            black_box(first)
+                .slerp(&black_box(second), black_box(0.37))
+                .unwrap()
+        })
+    });
+    let near_identical = AxisAngle::try_new([1.0, -2.0, 3.0], Radians::new(1e-9))
+        .unwrap()
+        .to_quaternion()
+        .unwrap();
+    group.bench_function("quaternion_slerp_near_identical", |b| {
+        b.iter(|| {
+            black_box(UnitQuaternion::IDENTITY)
+                .slerp(&black_box(near_identical), black_box(0.5))
+                .unwrap()
+        })
+    });
     group.finish();
 }
 

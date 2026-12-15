@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Shortest-path `UnitQuaternion::slerp` with documented endpoint, sign,
+  half-turn and NLERP policies, plus `angular_distance` on SO(3).
+- `BasisChange::slerp` that preserves source and destination frames.
+- Example `17_quaternion_slerp` and SLERP benchmarks, including near-identical
+  orientations.
+
 ## [0.12.2] - 2026-12-12
 ### Fix
 - **release**: transition synchronized versions to native Commitizen updates

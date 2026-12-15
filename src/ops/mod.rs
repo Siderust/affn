@@ -13,6 +13,8 @@
 //! ## Operator Types
 //!
 //! - [`Rotation3`], [`UnitQuaternion`], [`AxisAngle`]: Equivalent forms of proper 3D rotations.
+//!   [`UnitQuaternion::slerp`](UnitQuaternion::slerp) provides shortest-path
+//!   geodesic interpolation without requiring the `alloc` interpolation module.
 //! - [`Translation3`]: A translation vector for pure center shifts.
 //! - [`Isometry3`]: Combines rotation and translation for rigid body transforms.
 //!
