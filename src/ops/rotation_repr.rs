@@ -148,6 +148,133 @@ impl<S: Real> UnitQuaternion<S> {
     }
 }
 
+impl<S: Transcendental> UnitQuaternion<S> {
+    /// Shortest-path spherical linear interpolation on the rotation manifold.
+    ///
+    /// `t` is a dimensionless parameter on the closed interval `[0, 1]`. The
+    /// result is the geodesic orientation that advances a fraction `t` of the
+    /// selected SO(3) angle from `self` toward `end`. Exact endpoints return
+    /// `self` at `t = 0` and `end` at `t = 1`, preserving the caller's
+    /// quaternion signs.
+    ///
+    /// # Path selection
+    ///
+    /// Unit quaternions `q` and `-q` represent the same rotation. When the
+    /// relative SO(3) angle is strictly less than π, the kernel selects the
+    /// endpoint sign that makes the S³ inner product positive and both signs
+    /// therefore follow the same unique shortest geodesic. That is quaternion
+    /// sign equivalence of the *trajectory* for unique shortest paths.
+    ///
+    /// A physical half turn (relative SO(3) angle exactly π) is different:
+    /// the absolute inner product is zero, so two opposite S³ arcs have equal
+    /// length and project to two equally valid shortest SO(3) geodesics. The
+    /// tie is broken by keeping the supplied endpoint (no sign flip when the
+    /// inner product is zero). Passing `-end` instead selects the other
+    /// geodesic. Endpoint orientations remain sign-equivalent, but the
+    /// intermediate orientations generally do not: interpolation is therefore
+    /// **not** unconditionally sign-invariant at an exact half turn.
+    ///
+    /// Antipodal quaternion *representations* of one orientation (`q` and
+    /// `-q` as the two endpoints) are again different from a half turn: after
+    /// the sign choice their absolute inner product is one and the path is
+    /// constant.
+    ///
+    /// The complementary (long) S³ arc for angles below π is not offered by
+    /// this method.
+    ///
+    /// # Numerical policy
+    ///
+    /// Non-finite `t` returns [`NumericalError::NonFiniteInput`]. Values
+    /// outside `[0, 1]` return [`NumericalError::OutOfRange`]; the default API
+    /// never clamps or extrapolates.
+    ///
+    /// Near-identical orientations fall back to normalized linear
+    /// interpolation (NLERP) when `1 - cos ω ≤ max(1e-14, 32 ε)`, where ω is
+    /// the S³ angle after sign selection and ε is machine epsilon. On the
+    /// great circle through the endpoints, the absolute S³ angular difference
+    /// between NLERP and SLERP is at most about `0.017 ω³` (and vanishes at
+    /// `t ∈ {0, 1/2, 1}`). The corresponding absolute SO(3) geodesic-angle
+    /// difference is twice that, about `0.034 ω³`. Relative to ω the leading
+    /// term is `O(ω²)`. At this gate those absolute discrepancies are far
+    /// below one ulp of radian for `f64` and about `10⁻⁹` rad for `f32`, while
+    /// `sin ω ≳ 8√ε` keeps the SLERP division well conditioned. Floating-point
+    /// rounding of `sin`/`atan2` remains a separate error source of order a
+    /// few ulps of the computed weights. Every branch finishes through the
+    /// existing unit-normalization constructor.
+    ///
+    /// # Kinematic scope
+    ///
+    /// This is a geometric interpolation of orientations. It does not enforce
+    /// physical angular-rate or acceleration limits, and piecewise SLERP
+    /// segments alone do not guarantee derivative continuity at knots.
+    pub fn slerp(&self, end: &Self, t: S) -> Result<Self, NumericalError> {
+        if !t.is_finite() {
+            return Err(NumericalError::NonFiniteInput);
+        }
+        if t < S::ZERO || t > S::ONE {
+            return Err(NumericalError::OutOfRange);
+        }
+        if t == S::ZERO {
+            return Ok(*self);
+        }
+        if t == S::ONE {
+            return Ok(*end);
+        }
+
+        let start = self.components;
+        let mut end_components = end.components;
+        let mut cos_omega = start
+            .into_iter()
+            .zip(end_components)
+            .fold(S::ZERO, |sum, (a, b)| sum + a * b);
+
+        // Prefer the hemisphere that yields the shortest SO(3) geodesic.
+        // Equality leaves the supplied endpoint unchanged (deterministic π tie).
+        if cos_omega < S::ZERO {
+            end_components = end_components.map(negate);
+            cos_omega = negate(cos_omega);
+        }
+        // Unit operands can produce a slightly super-unity product.
+        if cos_omega > S::ONE {
+            cos_omega = S::ONE;
+        }
+
+        let one_minus_cos = S::ONE - cos_omega;
+        // NLERP when 1 - cos ω is at most max(1e-14, 32 ε); see method docs.
+        if one_minus_cos <= numerical::tolerance::<S>(1e-14, 32.0) {
+            let blended = [
+                start[0] + t * (end_components[0] - start[0]),
+                start[1] + t * (end_components[1] - start[1]),
+                start[2] + t * (end_components[2] - start[2]),
+                start[3] + t * (end_components[3] - start[3]),
+            ];
+            return Self::try_from_components(blended);
+        }
+
+        let sin_omega = ((S::ONE - cos_omega) * (S::ONE + cos_omega)).sqrt();
+        let omega = sin_omega.atan2(cos_omega);
+        let inv_sin = S::ONE / sin_omega;
+        let weight_start = ((S::ONE - t) * omega).sin() * inv_sin;
+        let weight_end = (t * omega).sin() * inv_sin;
+        let blended = [
+            weight_start * start[0] + weight_end * end_components[0],
+            weight_start * start[1] + weight_end * end_components[1],
+            weight_start * start[2] + weight_end * end_components[2],
+            weight_start * start[3] + weight_end * end_components[3],
+        ];
+        Self::try_from_components(blended)
+    }
+
+    /// Returns the SO(3) geodesic angle between two orientations in `[0, π]`.
+    ///
+    /// The result is independent of quaternion sign. It measures orientation
+    /// separation only and is not an angular-rate or timing quantity.
+    #[must_use]
+    pub fn angular_distance(&self, other: &Self) -> Quantity<Rad, S> {
+        self.compose(&other.inverse()).to_axis_angle().angle()
+    }
+}
+
 /// A right-handed active rotation about a unit axis, with a signed angle in radians.
 ///
 /// Construction retains finite angles of any sign and magnitude. Positive angles

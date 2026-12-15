@@ -218,8 +218,7 @@ use crate::ops::{Isometry3, Rotation3, Translation3};
 use core::marker::PhantomData;
 use core::ops::Mul;
 use qtty::length::LengthUnit;
-use qtty::Real;
-use qtty::Unit;
+use qtty::{Real, Transcendental, Unit};
 
 /// Phantom carrier for the four reference-system tags on [`Transform`].
 ///
@@ -342,6 +341,38 @@ impl<From: ReferenceFrame, To: ReferenceFrame, S: Real> BasisChange<From, To, S>
         next: BasisChange<To, Next, S>,
     ) -> BasisChange<From, Next, S> {
         BasisChange::new(next.rotation * self.rotation)
+    }
+}
+
+impl<From: ReferenceFrame, To: ReferenceFrame, S: Transcendental> BasisChange<From, To, S> {
+    /// Shortest-path geodesic interpolation of two compatible basis changes.
+    ///
+    /// Delegates to [`UnitQuaternion::slerp`](crate::UnitQuaternion::slerp) on
+    /// the underlying coordinate matrices and rebuilds a
+    /// [`BasisChange<From, To>`] with the same source and destination frames.
+    /// Incompatible frame tags cannot be interpolated: the endpoint must share
+    /// both `From` and `To`.
+    ///
+    /// This interpolates the passive coordinate map. It is not an active body
+    /// rotation, and it inherits the quaternion kernel's parameter, path and
+    /// kinematic limitations.
+    ///
+    /// ```compile_fail
+    /// use affn::{transform::BasisChange, DeriveReferenceFrame, Rotation3};
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Body;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Inertial;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct Camera;
+    /// let start = BasisChange::<Body, Inertial>::new(Rotation3::IDENTITY);
+    /// let end = BasisChange::<Camera, Inertial>::new(Rotation3::IDENTITY);
+    /// let _ = start.slerp(&end, 0.5);
+    /// ```
+    pub fn slerp(&self, end: &Self, t: S) -> Result<Self, crate::NumericalError> {
+        let start = self.rotation.to_quaternion()?;
+        let finish = end.rotation.to_quaternion()?;
+        Ok(Self::new(start.slerp(&finish, t)?.to_rotation()))
     }
 }
 

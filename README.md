@@ -297,6 +297,20 @@ a dimensionless component tolerance. Matrix extraction selects the largest
 quaternion component before normalization, which also conditions half turns.
 See [NASA's spacecraft attitude reference](https://ntrs.nasa.gov/api/citations/20250002787/downloads/20250002787.pdf#page=115).
 
+`UnitQuaternion::slerp` performs shortest-path geodesic interpolation on
+SO(3) for a dimensionless parameter `t ∈ [0, 1]`. It rejects non-finite and
+out-of-range parameters (no clamping or extrapolation). For unique shortest
+paths (relative angle strictly below π) it selects the endpoint sign so that
+`q` and `-q` follow the same geodesic. At an exact half turn the two equal
+shortest geodesics are disambiguated by keeping the supplied endpoint, so the
+trajectory is not unconditionally sign-invariant. Near-identical orientations
+use normalized linear interpolation when `1 − cos ω ≤ max(1e-14, 32 ε)`; the
+absolute SO(3) discrepancy versus SLERP is about `0.034 ω³` there. The kernel
+is allocation-free and available in core-only builds; `BasisChange::slerp`
+delegates to it while preserving source and destination frames. SLERP is a
+geometric primitive and does not by itself enforce angular-rate limits or
+inter-segment continuity. See `examples/17_quaternion_slerp.rs`.
+
 `AxisAngle<S>` normalizes a finite axis and accepts signed radians. Rotations
 obey the right-hand rule. An exactly zero angle uses +X. Extraction uses
 `atan2` and returns a shortest angle in `[0, π]`. Near identity, the axis
@@ -462,6 +476,7 @@ Run the included examples:
 - `cargo run --example 14_rotation_representations`
 - `cargo run --example 15_typed_frame_rotations`
 - `cargo run --example 16_spherical_reference_surface`
+- `cargo run --example 17_quaternion_slerp`
 
 Examples 06–12 cover scalar capabilities, exact arithmetic and reference
 transforms. Enable `scalar-rational` for example 08.
