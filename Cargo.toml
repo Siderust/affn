@@ -44,3 +44,7 @@ harness = false
 [[example]]
 name = "13_typed_trajectory_interpolation"
 required-features = ["alloc"]
+
+[[example]]
+name = "18_geodesic_polygons"
+required-features = ["alloc"]
