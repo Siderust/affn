@@ -5,7 +5,7 @@ use crate::frames::SphericalNaming;
 use crate::serde_utils::{collect_field, skip_unknown, take_required};
 use core::fmt;
 use core::marker::PhantomData;
-use qtty::angular::Degrees;
+use qtty::{unit::Degree, Quantity, Real};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};
@@ -13,8 +13,8 @@ use serde::{Deserializer, Serializer};
 
 use alloc::string::String;
 
-impl<F: SphericalNaming> Serialize for Direction<F> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl<F: SphericalNaming, S: Real + Serialize> Serialize for Direction<F, S> {
+    fn serialize<Ser: Serializer>(&self, serializer: Ser) -> Result<Ser::Ok, Ser::Error> {
         let polar_name = F::polar_name();
         let azimuth_name = F::azimuth_name();
 
@@ -25,12 +25,12 @@ impl<F: SphericalNaming> Serialize for Direction<F> {
     }
 }
 
-impl<'de, F: SphericalNaming> Deserialize<'de> for Direction<F> {
+impl<'de, F: SphericalNaming, S: Real + Deserialize<'de>> Deserialize<'de> for Direction<F, S> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct DirectionVisitor<F>(PhantomData<F>);
+        struct DirectionVisitor<F, S>(PhantomData<(F, S)>);
 
-        impl<'de, F: SphericalNaming> Visitor<'de> for DirectionVisitor<F> {
-            type Value = Direction<F>;
+        impl<'de, F: SphericalNaming, S: Real + Deserialize<'de>> Visitor<'de> for DirectionVisitor<F, S> {
+            type Value = Direction<F, S>;
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 write!(
@@ -45,8 +45,8 @@ impl<'de, F: SphericalNaming> Deserialize<'de> for Direction<F> {
                 let polar_name = F::polar_name();
                 let azimuth_name = F::azimuth_name();
 
-                let mut polar: Option<Degrees> = None;
-                let mut azimuth: Option<Degrees> = None;
+                let mut polar: Option<Quantity<Degree, S>> = None;
+                let mut azimuth: Option<Quantity<Degree, S>> = None;
 
                 while let Some(key) = map.next_key::<String>()? {
                     if key == polar_name {
@@ -61,7 +61,7 @@ impl<'de, F: SphericalNaming> Deserialize<'de> for Direction<F> {
                 let polar = take_required(polar, polar_name)?;
                 let azimuth = take_required(azimuth, azimuth_name)?;
 
-                Direction::from_canonical(polar, azimuth).map_err(serde::de::Error::custom)
+                Direction::try_from_canonical(polar, azimuth).map_err(serde::de::Error::custom)
             }
         }
 

@@ -791,3 +791,65 @@ fn f32_position_with_params_round_trip() {
     assert_eq!(back.x().value(), 0.5);
     assert_eq!(back.center_params().offset, 1.25);
 }
+
+#[cfg(feature = "scalar-rational")]
+#[test]
+fn rational_cartesian_round_trips_with_forwarded_serde() {
+    use num_rational::Rational64;
+
+    type RationalVector = Vector<TestFrame, Meter, Rational64>;
+    let vector = RationalVector::new(
+        Rational64::new(1, 3),
+        Rational64::new(-2, 7),
+        Rational64::new(0, 1),
+    );
+    let json = serde_json::to_string(&vector).unwrap();
+    let result: RationalVector = serde_json::from_str(&json).unwrap();
+    assert_eq!(result, vector);
+}
+
+#[test]
+fn curvilinear_and_conic_f32_round_trip_with_existing_field_names() {
+    use affn::conic::{ConicOrientation, OrientedConic};
+    use affn::ellipsoidal;
+    use qtty::Quantity;
+
+    type Spherical = SphericalPosition<TestCenter, TestFrame, Meter, f32>;
+    let position = Spherical::new_with_params(
+        (),
+        Quantity::new(20.0),
+        Quantity::new(30.0),
+        Quantity::new(2.0),
+    )
+    .unwrap();
+    let json = serde_json::to_value(position).unwrap();
+    assert_eq!(json["polar"], 20.0);
+    let loaded: Spherical = serde_json::from_value(json).unwrap();
+    assert_eq!(loaded.polar_angle(), position.polar_angle());
+    assert_eq!(loaded.radial_distance(), position.radial_distance());
+
+    let direction = position.direction();
+    let loaded: SphericalDirection<TestFrame, f32> =
+        serde_json::from_value(serde_json::to_value(direction).unwrap()).unwrap();
+    assert_eq!(loaded.azimuth_angle(), direction.azimuth_angle());
+
+    type Geodetic = ellipsoidal::Position<TestCenter, TestFrame, Meter, f32>;
+    let geodetic = Geodetic::new(
+        Quantity::new(-20.0),
+        Quantity::new(30.0),
+        Quantity::new(-2.0),
+    )
+    .unwrap();
+    let json = serde_json::to_value(geodetic).unwrap();
+    assert_eq!(json["lon_deg"], -20.0);
+    assert_eq!(serde_json::from_value::<Geodetic>(json).unwrap(), geodetic);
+
+    type Conic = OrientedConic<PeriapsisParam<Meter, f32>, TestFrame>;
+    let conic = Conic::new(
+        PeriapsisParam::try_new(Quantity::new(2.0), 0.5).unwrap(),
+        ConicOrientation::try_new(Quantity::new(15.0), Quantity::new(90.0), Quantity::zero())
+            .unwrap(),
+    );
+    let loaded: Conic = serde_json::from_value(serde_json::to_value(conic).unwrap()).unwrap();
+    assert_eq!(loaded, conic);
+}

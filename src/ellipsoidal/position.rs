@@ -51,16 +51,13 @@
 use crate::centers::ReferenceCenter;
 use crate::ellipsoid::{Ellipsoid, HasEllipsoid};
 use crate::frames::ReferenceFrame;
-use qtty::angular::Degrees;
 use qtty::length::LengthUnit;
-use qtty::length::Meters;
-use qtty::unit::{Meter, Radian};
-use qtty::Quantity;
+use qtty::unit::{Degree, Meter, Radian};
+use qtty::{Quantity, Real, Transcendental};
 
 use core::marker::PhantomData;
 
-#[cfg(not(feature = "std"))]
-use qtty::{Real, Transcendental};
+type Angle<S> = Quantity<Degree, S>;
 
 // Serde implementations in separate module
 #[cfg(feature = "serde")]
@@ -69,7 +66,7 @@ mod position_serde;
 
 /// Error returned by [`Position::from_cartesian`] when the Bowring
 /// iteration fails to converge below the latitude residual threshold
-/// (`1e-14` rad) within the iteration cap.
+/// within the iteration cap. The residual is reported in radians as `f64`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GeodeticConvergenceError {
     /// Number of Bowring iterations performed before giving up.
@@ -128,11 +125,15 @@ impl core::fmt::Display for GeodeticError {
 
 impl core::error::Error for GeodeticError {}
 
-fn ellipsoid_parameters<E: Ellipsoid>() -> Result<(f64, f64, f64), GeodeticError> {
+fn ellipsoid_parameters<E: Ellipsoid, S: Real>() -> Result<(S, S, S), GeodeticError> {
     let (a, f) = (E::A, E::F);
     let b = a * (1.0 - f);
     let e2 = f * (2.0 - f);
     if !a.is_finite() || !b.is_normal() || a <= 0.0 || !(0.0..1.0).contains(&f) || e2 >= 1.0 {
+        return Err(GeodeticError::InvalidEllipsoid);
+    }
+    let [a, b, e2] = [a, b, e2].map(S::from_f64);
+    if !a.is_finite() || !b.is_finite() || b <= S::ZERO || e2 >= S::ONE {
         return Err(GeodeticError::InvalidEllipsoid);
     }
     Ok((a, b, e2))
@@ -165,13 +166,13 @@ fn ellipsoid_parameters<E: Ellipsoid>() -> Result<(f64, f64, f64), GeodeticError
 /// Always use the ellipsoid-aware
 /// [`to_cartesian`](Position::to_cartesian) method.
 #[derive(Debug, Clone, Copy)]
-pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit = Meter> {
+pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit = Meter, S: Real = f64> {
     /// Geodetic longitude (positive eastward), in degrees.
-    lon: Degrees,
+    lon: Angle<S>,
     /// Geodetic latitude (positive northward), in degrees.
-    lat: Degrees,
+    lat: Angle<S>,
     /// Height above the reference ellipsoid.
-    height: Quantity<U>,
+    height: Quantity<U, S>,
 
     center_params: C::Params,
     _frame: PhantomData<F>,
@@ -181,7 +182,7 @@ pub struct Position<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit = Meter
 // PartialEq (conditional on C::Params: PartialEq)
 // =============================================================================
 
-impl<C, F, U> PartialEq for Position<C, F, U>
+impl<C, F, U, S: Real> PartialEq for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     C::Params: PartialEq,
@@ -200,7 +201,7 @@ where
 // Constructors with explicit center parameters
 // =============================================================================
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S: Real> Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
@@ -213,9 +214,9 @@ where
     /// normalisation.
     const fn new_raw_with_params(
         center_params: C::Params,
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
+        lon: Angle<S>,
+        lat: Angle<S>,
+        height: Quantity<U, S>,
     ) -> Self {
         Self {
             lon,
@@ -227,17 +228,17 @@ where
     }
 
     /// Returns canonical east-positive geodetic longitude.
-    pub const fn longitude(&self) -> Degrees {
+    pub const fn longitude(&self) -> Angle<S> {
         self.lon
     }
 
     /// Returns canonical north-positive geodetic latitude.
-    pub const fn latitude(&self) -> Degrees {
+    pub const fn latitude(&self) -> Angle<S> {
         self.lat
     }
 
     /// Returns the signed height above the reference ellipsoid.
-    pub const fn ellipsoidal_height(&self) -> Quantity<U> {
+    pub const fn ellipsoidal_height(&self) -> Quantity<U, S> {
         self.height
     }
 
@@ -247,18 +248,18 @@ where
     /// (pole-crossing is reflected into longitude).
     pub fn new_with_params(
         center_params: C::Params,
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
+        lon: Angle<S>,
+        lat: Angle<S>,
+        height: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         if !lon.value().is_finite() || !lat.value().is_finite() || !height.value().is_finite() {
             return Err(crate::NumericalError::NonFiniteInput);
         }
-        let (lon_n, lat_n) = super::normalize_lon_lat(lon.value(), lat.value());
+        let (lon_n, lat_n) = super::normalize_lon_lat(lon, lat);
         Ok(Self::new_raw_with_params(
             center_params,
-            Degrees::new(lon_n),
-            Degrees::new(lat_n),
+            lon_n,
+            lat_n,
             height,
         ))
     }
@@ -267,25 +268,26 @@ where
     /// longitude in `[-180°, 180°)` and latitude in `[-90°, 90°]`.
     pub fn from_canonical_with_params(
         center_params: C::Params,
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
+        lon: Angle<S>,
+        lat: Angle<S>,
+        height: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         Self::validate_coordinates(lon, lat, height)?;
         Ok(Self::new_raw_with_params(center_params, lon, lat, height))
     }
 
-    const fn validate_coordinates(
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
+    fn validate_coordinates(
+        lon: Angle<S>,
+        lat: Angle<S>,
+        height: Quantity<U, S>,
     ) -> Result<(), crate::NumericalError> {
         let l = lon.value();
         let p = lat.value();
         if !l.is_finite() || !p.is_finite() || !height.value().is_finite() {
             return Err(crate::NumericalError::NonFiniteInput);
         }
-        if l < -180.0 || l >= 180.0 || p < -90.0 || p > 90.0 {
+        let half = Angle::<S>::half_turn().value();
+        if l < S::ZERO - half || l >= half || p.abs() > Angle::<S>::quarter_turn().value() {
             return Err(crate::NumericalError::InvalidCoordinates);
         }
         Ok(())
@@ -302,22 +304,22 @@ where
 // Convenience constructors for centers with Params = ()
 // =============================================================================
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S: Real> Position<C, F, U, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
     U: LengthUnit,
 {
     /// Const-fn constructor (no normalisation) for centers with `Params = ()`.
-    const fn new_raw(lon: Degrees, lat: Degrees, height: Quantity<U>) -> Self {
+    const fn new_raw(lon: Angle<S>, lat: Angle<S>, height: Quantity<U, S>) -> Self {
         Self::new_raw_with_params((), lon, lat, height)
     }
 
     /// Constructs a position from canonical angles and finite height.
-    pub const fn from_canonical(
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
+    pub fn try_from_canonical(
+        lon: Angle<S>,
+        lat: Angle<S>,
+        height: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         match Self::validate_coordinates(lon, lat, height) {
             Ok(()) => Ok(Self::new_raw(lon, lat, height)),
@@ -327,26 +329,22 @@ where
 
     /// Normalising constructor for centers with `Params = ()`.
     pub fn new(
-        lon: Degrees,
-        lat: Degrees,
-        height: Quantity<U>,
+        lon: Angle<S>,
+        lat: Angle<S>,
+        height: Quantity<U, S>,
     ) -> Result<Self, crate::NumericalError> {
         Self::new_with_params((), lon, lat, height)
     }
 
     /// The geodetic origin: (0°E, 0°N, 0 height-units).
-    pub const ORIGIN: Self = Self::new_raw(
-        Degrees::new(0.0),
-        Degrees::new(0.0),
-        Quantity::<U>::new(0.0),
-    );
+    pub const ORIGIN: Self = Self::new_raw(Angle::zero(), Angle::zero(), Quantity::zero());
 }
 
 // =============================================================================
 // Ellipsoid-aware conversions (trait-gated on HasEllipsoid)
 // =============================================================================
 
-impl<C, F, U> Position<C, F, U>
+impl<C, F, U, S: Transcendental> Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame + HasEllipsoid,
@@ -386,25 +384,25 @@ where
     /// ```
     pub fn to_cartesian<TargetU: LengthUnit>(
         &self,
-    ) -> Result<crate::cartesian::Position<C, F, TargetU>, GeodeticError>
+    ) -> Result<crate::cartesian::Position<C, F, TargetU, S>, GeodeticError>
     where
         C::Params: Clone,
     {
-        let (a, _, e2) = ellipsoid_parameters::<F::Ellipsoid>()?;
+        let (a, _, e2) = ellipsoid_parameters::<F::Ellipsoid, S>()?;
         if !self.lon.value().is_finite()
             || !self.lat.value().is_finite()
             || !self.height.value().is_finite()
         {
             return Err(crate::NumericalError::NonFiniteInput.into());
         }
-        if !(-90.0..=90.0).contains(&self.lat.value()) {
+        if self.lat.abs() > Angle::<S>::quarter_turn() {
             return Err(crate::NumericalError::InvalidCoordinates.into());
         }
 
         let lat_rad = self.lat.to::<Radian>();
         let lon_rad = self.lon.to::<Radian>();
-        let h: Meters = self.height.to::<Meter>();
-        if !h.is_finite() || (h.value() == 0.0 && self.height.value() != 0.0) {
+        let h: Quantity<Meter, S> = self.height.to::<Meter>();
+        if !h.is_finite() || (h.value() == S::ZERO && self.height.value() != S::ZERO) {
             return Err(crate::NumericalError::OutOfRange.into());
         }
 
@@ -412,14 +410,14 @@ where
         let (sin_lon, cos_lon) = lon_rad.sin_cos();
 
         // Radius of curvature in the prime vertical (metres)
-        let n = Meters::new(a / (1.0 - e2 * sin_lat * sin_lat).sqrt());
+        let n = Quantity::<Meter, S>::new(a / (S::ONE - e2 * sin_lat * sin_lat).sqrt());
 
         // Geocentric Cartesian coordinates (metres)
         let x_m = (n + h) * cos_lat * cos_lon;
         let y_m = (n + h) * cos_lat * sin_lon;
-        let z_m = (n * (1.0 - e2) + h) * sin_lat;
+        let z_m = (n * (S::ONE - e2) + h) * sin_lat;
 
-        let position = crate::cartesian::Position::<C, F, TargetU>::new_with_params(
+        let position = crate::cartesian::Position::<C, F, TargetU, S>::new_with_params(
             self.center_params.clone(),
             x_m.to::<TargetU>(),
             y_m.to::<TargetU>(),
@@ -435,10 +433,12 @@ where
     /// the ellipsoid of frame `F`.
     ///
     /// Uses Bowring's latitude initialization and fixed-point iteration.
-    /// The iteration must change latitude by less than `1e-14` rad within
-    /// five steps. The reconstructed Cartesian position must agree componentwise
-    /// within `1e-13 * max(a, |x|, |y|, |z|)` metres, where `a` is the
-    /// semi-major axis. Exact poles use zero longitude.
+    /// The iteration must converge within five steps. The latitude residual
+    /// must be below the larger of 1e-14 radians and four machine epsilons.
+    /// Reconstructed Cartesian components must agree within the larger of
+    /// 1e-13 and eight machine epsilons, multiplied by the largest of the
+    /// semi-major axis and the absolute input component values. The ellipsoid
+    /// constants are rounded to the selected scalar. Exact poles use zero longitude.
     ///
     /// Supports oblate ellipsoids and spheres. The inverse excludes the closed
     /// ball enclosing the evolute, of radius `a * e² / (1 - f)`, including
@@ -473,7 +473,7 @@ where
     /// }
     /// ```
     pub fn from_cartesian<SourceU: LengthUnit>(
-        pos: &crate::cartesian::Position<C, F, SourceU>,
+        pos: &crate::cartesian::Position<C, F, SourceU, S>,
     ) -> Result<Self, GeodeticError>
     where
         C::Params: Clone,
@@ -481,7 +481,7 @@ where
         const MAX_ITERATIONS: u32 = 5;
         const CONVERGENCE_THRESHOLD: f64 = 1e-14;
 
-        let (a, b, e2) = ellipsoid_parameters::<F::Ellipsoid>()?;
+        let (a, b, e2) = ellipsoid_parameters::<F::Ellipsoid, S>()?;
         if !pos.is_finite() {
             return Err(crate::NumericalError::NonFiniteInput.into());
         }
@@ -490,58 +490,60 @@ where
         let z = pos.z().to::<Meter>().value();
         let p = x.hypot(y);
         let radius = p.hypot(z);
-        if !radius.is_finite() || (radius == 0.0 && *pos.as_array() != [Quantity::new(0.0); 3]) {
+        if !radius.is_finite() || (radius == S::ZERO && *pos.as_array() != [Quantity::zero(); 3]) {
             return Err(crate::NumericalError::OutOfRange.into());
         }
         if radius <= (a / b) * (a * e2) {
             return Err(GeodeticError::AmbiguousInterior);
         }
 
-        let lon_rad = if p == 0.0 { 0.0 } else { y.atan2(x) };
+        let lon_rad = if p == S::ZERO { S::ZERO } else { y.atan2(x) };
         let axis_ratio = b / a;
         let theta = z.atan2(p * axis_ratio);
         let (sin_theta, cos_theta) = theta.sin_cos();
         let mut lat = (z + (a * e2 / axis_ratio) * sin_theta * sin_theta * sin_theta)
             .atan2(p - (a * e2) * cos_theta * cos_theta * cos_theta);
 
-        let mut last_residual = f64::INFINITY;
+        let threshold = crate::numerical::tolerance::<S>(CONVERGENCE_THRESHOLD, 4.0);
+        let mut last_residual = S::INFINITY;
         let mut iterations: u32 = 0;
         for _ in 0..MAX_ITERATIONS {
             iterations += 1;
             let sin_lat = lat.sin();
             let new_lat = {
-                let n = a / (1.0 - e2 * sin_lat * sin_lat).sqrt();
+                let n = a / (S::ONE - e2 * sin_lat * sin_lat).sqrt();
                 (z + e2 * n * sin_lat).atan2(p)
             };
             last_residual = (new_lat - lat).abs();
             lat = new_lat;
-            if last_residual < CONVERGENCE_THRESHOLD {
+            if last_residual < threshold {
                 break;
             }
         }
 
-        if !last_residual.is_finite() || last_residual >= CONVERGENCE_THRESHOLD {
+        if !last_residual.is_finite() || last_residual >= threshold {
             return Err(GeodeticError::Convergence(GeodeticConvergenceError {
                 iterations,
-                last_residual,
+                last_residual: last_residual.to_f64(),
             }));
         }
 
         let (sin_lat, cos_lat) = lat.sin_cos();
-        let h = p * cos_lat + z * sin_lat - a * (1.0 - e2 * sin_lat * sin_lat).sqrt();
-        let height = Meters::new(h).to::<U>();
-        if !height.is_finite() || (height.value() == 0.0 && h != 0.0) {
+        let h = p * cos_lat + z * sin_lat - a * (S::ONE - e2 * sin_lat * sin_lat).sqrt();
+        let height = Quantity::<Meter, S>::new(h).to::<U>();
+        if !height.is_finite() || (height.value() == S::ZERO && h != S::ZERO) {
             return Err(crate::NumericalError::OutOfRange.into());
         }
         let result = Self::new_with_params(
             pos.center_params().clone(),
-            Degrees::new(lon_rad.to_degrees()),
-            Degrees::new(lat.to_degrees()),
+            Quantity::<Radian, S>::new(lon_rad).to::<Degree>(),
+            Quantity::<Radian, S>::new(lat).to::<Degree>(),
             height,
         )?;
 
         let recovered = result.to_cartesian::<Meter>()?;
-        let limit = 1e-13 * a.max(x.abs()).max(y.abs()).max(z.abs());
+        let limit =
+            crate::numerical::tolerance::<S>(1e-13, 8.0) * a.max(x.abs()).max(y.abs()).max(z.abs());
         if recovered
             .as_array()
             .iter()
@@ -558,18 +560,14 @@ where
 // Default (Params = (), U = Meter)
 // =============================================================================
 
-impl<C, F> Default for Position<C, F, Meter>
+impl<C, F, S: Real> Default for Position<C, F, Meter, S>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
 {
     /// Returns the geodetic origin: (0°E, 0°N, 0 m).
     fn default() -> Self {
-        Self::new_raw(
-            Degrees::new(0.0),
-            Degrees::new(0.0),
-            Quantity::<Meter>::new(0.0),
-        )
+        Self::ORIGIN
     }
 }
 
@@ -577,14 +575,39 @@ where
 // Display
 // =============================================================================
 
+impl<C, F, U> Position<C, F, U>
+where
+    C: ReferenceCenter<Params = ()>,
+    F: ReferenceFrame,
+    U: LengthUnit,
+{
+    /// Constructs an f64 position from canonical coordinates in a const context.
+    pub const fn from_canonical(
+        lon: Angle<f64>,
+        lat: Angle<f64>,
+        height: Quantity<U>,
+    ) -> Result<Self, crate::NumericalError> {
+        let l = lon.value();
+        let p = lat.value();
+        if !l.is_finite() || !p.is_finite() || !height.value().is_finite() {
+            return Err(crate::NumericalError::NonFiniteInput);
+        }
+        if l < -180.0 || l >= 180.0 || p.abs() > 90.0 {
+            return Err(crate::NumericalError::InvalidCoordinates);
+        }
+        Ok(Self::new_raw(lon, lat, height))
+    }
+}
+
 impl_quantity_fmt_triplet! {
-    impl[C, F, U] for Position<C, F, U>
+    impl[C, F, U, S] for Position<C, F, U, S>
     where {
         C: ReferenceCenter,
         F: ReferenceFrame,
         U: LengthUnit,
+        S: Real,
     },
-    fmt_each: { Quantity<U>, },
+    fmt_each: { Angle<S>, Quantity<U, S>, },
     |this, f, FmtOne| {
         write!(
             f,

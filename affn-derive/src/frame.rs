@@ -96,26 +96,27 @@ pub(crate) fn derive_reference_frame_impl(input: DeriveInput) -> syn::Result<Tok
                     quote! {
                         // ── EllipsoidalPosition<C, F, U>: inherent named getters ──
 
-                        impl<C, U> ::affn::ellipsoidal::Position<C, #name, U>
+                        impl<C, U, S> ::affn::ellipsoidal::Position<C, #name, U, S>
                         where
                             C: ::affn::centers::ReferenceCenter,
                             U: ::qtty::length::LengthUnit,
+                            S: ::qtty::Real,
                         {
                             #[doc = #polar_doc]
                             #[inline]
-                            pub fn #polar_ident(&self) -> ::qtty::angular::Degrees {
+                            pub fn #polar_ident(&self) -> ::qtty::Quantity<::qtty::unit::Degree, S> {
                                 self.latitude()
                             }
 
                             #[doc = #azimuth_doc]
                             #[inline]
-                            pub fn #azimuth_ident(&self) -> ::qtty::angular::Degrees {
+                            pub fn #azimuth_ident(&self) -> ::qtty::Quantity<::qtty::unit::Degree, S> {
                                 self.longitude()
                             }
 
                             #[doc = #distance_doc]
                             #[inline]
-                            pub fn #distance_ident(&self) -> ::qtty::Quantity<U> {
+                            pub fn #distance_ident(&self) -> ::qtty::Quantity<U, S> {
                                 self.ellipsoidal_height()
                             }
                         }
@@ -127,61 +128,63 @@ pub(crate) fn derive_reference_frame_impl(input: DeriveInput) -> syn::Result<Tok
                 quote! {
                     // ── Direction<F>: inherent named constructor + getters ──
 
-                    impl ::affn::spherical::Direction<#name> {
+                    impl<S: ::qtty::Real> ::affn::spherical::Direction<#name, S> {
                         #[doc = #dir_new_doc]
                         #[inline]
                         pub fn new(
-                            #first_param: ::qtty::angular::Degrees,
-                            #second_param: ::qtty::angular::Degrees,
+                            #first_param: ::qtty::Quantity<::qtty::unit::Degree, S>,
+                            #second_param: ::qtty::Quantity<::qtty::unit::Degree, S>,
                         ) -> ::core::result::Result<Self, ::affn::NumericalError> {
                             Self::try_new(#polar_arg, #azimuth_arg)
                         }
 
                         #[doc = #polar_doc]
                         #[inline]
-                        pub fn #polar_ident(&self) -> ::qtty::angular::Degrees {
+                        pub fn #polar_ident(&self) -> ::qtty::Quantity<::qtty::unit::Degree, S> {
                             self.polar_angle()
                         }
 
                         #[doc = #azimuth_doc]
                         #[inline]
-                        pub fn #azimuth_ident(&self) -> ::qtty::angular::Degrees {
+                        pub fn #azimuth_ident(&self) -> ::qtty::Quantity<::qtty::unit::Degree, S> {
                             self.azimuth_angle()
                         }
                     }
 
                     // ── Position<C, F, U>: inherent named getters (any center) ──
 
-                    impl<C, U> ::affn::spherical::Position<C, #name, U>
+                    impl<C, U, S> ::affn::spherical::Position<C, #name, U, S>
                     where
                         C: ::affn::centers::ReferenceCenter,
                         U: ::qtty::length::LengthUnit,
+                            S: ::qtty::Real,
                     {
                         #[doc = #polar_doc]
                         #[inline]
-                        pub fn #polar_ident(&self) -> ::qtty::angular::Degrees {
+                        pub fn #polar_ident(&self) -> ::qtty::Quantity<::qtty::unit::Degree, S> {
                             self.polar_angle()
                         }
 
                         #[doc = #azimuth_doc]
                         #[inline]
-                        pub fn #azimuth_ident(&self) -> ::qtty::angular::Degrees {
+                        pub fn #azimuth_ident(&self) -> ::qtty::Quantity<::qtty::unit::Degree, S> {
                             self.azimuth_angle()
                         }
                     }
 
                     // ── Position<C, F, U>: named constructor (only Params = ()) ──
 
-                    impl<C, U> ::affn::spherical::Position<C, #name, U>
+                    impl<C, U, S> ::affn::spherical::Position<C, #name, U, S>
                     where
                         C: ::affn::centers::ReferenceCenter<Params = ()>,
                         U: ::qtty::length::LengthUnit,
+                            S: ::qtty::Real,
                     {
                         #[doc = #pos_new_doc]
                         #[inline]
-                        pub fn new<T: Into<::qtty::Quantity<U>>>(
-                            #first_param: ::qtty::angular::Degrees,
-                            #second_param: ::qtty::angular::Degrees,
+                        pub fn new<T: Into<::qtty::Quantity<U, S>>>(
+                            #first_param: ::qtty::Quantity<::qtty::unit::Degree, S>,
+                            #second_param: ::qtty::Quantity<::qtty::unit::Degree, S>,
                             distance: T,
                         ) -> ::core::result::Result<Self, ::affn::NumericalError> {
                             Self::new_with_params((), #polar_arg, #azimuth_arg, distance.into())

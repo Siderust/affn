@@ -14,7 +14,7 @@ use super::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OrientedConic<S: ConicShape, F: ReferenceFrame> {
     shape: S,
-    orientation: ConicOrientation<F>,
+    orientation: ConicOrientation<F, S::Scalar>,
 }
 
 impl<S: ConicShape, F: ReferenceFrame> OrientedConic<S, F> {
@@ -22,7 +22,7 @@ impl<S: ConicShape, F: ReferenceFrame> OrientedConic<S, F> {
     ///
     /// This constructor performs no extra checks; it simply packages the two
     /// validated components together.
-    pub const fn new(shape: S, orientation: ConicOrientation<F>) -> Self {
+    pub const fn new(shape: S, orientation: ConicOrientation<F, S::Scalar>) -> Self {
         Self { shape, orientation }
     }
 
@@ -34,7 +34,7 @@ impl<S: ConicShape, F: ReferenceFrame> OrientedConic<S, F> {
 
     /// Returns the stored 3-D orientation in frame `F`.
     #[inline]
-    pub const fn orientation(&self) -> &ConicOrientation<F> {
+    pub const fn orientation(&self) -> &ConicOrientation<F, S::Scalar> {
         &self.orientation
     }
 
@@ -59,6 +59,7 @@ mod oriented_conic_serde {
     impl<S, F> Serialize for OrientedConic<S, F>
     where
         S: ConicShape + Serialize,
+        S::Scalar: Serialize,
         F: ReferenceFrame,
     {
         fn serialize<Ser: Serializer>(&self, s: Ser) -> Result<Ser::Ok, Ser::Error> {
@@ -72,6 +73,7 @@ mod oriented_conic_serde {
     impl<'de, S, F> Deserialize<'de> for OrientedConic<S, F>
     where
         S: ConicShape + Deserialize<'de>,
+        S::Scalar: Deserialize<'de>,
         F: ReferenceFrame,
     {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -80,6 +82,7 @@ mod oriented_conic_serde {
             impl<'de, S, F> Visitor<'de> for OrientedConicVisitor<S, F>
             where
                 S: ConicShape + Deserialize<'de>,
+                S::Scalar: Deserialize<'de>,
                 F: ReferenceFrame,
             {
                 type Value = OrientedConic<S, F>;
@@ -90,7 +93,7 @@ mod oriented_conic_serde {
 
                 fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                     let mut shape: Option<S> = None;
-                    let mut orientation: Option<ConicOrientation<F>> = None;
+                    let mut orientation: Option<ConicOrientation<F, S::Scalar>> = None;
 
                     while let Some(key) = map.next_key::<String>()? {
                         match key.as_str() {
@@ -113,66 +116,70 @@ mod oriented_conic_serde {
     }
 }
 
-impl<U: LengthUnit, F: ReferenceFrame> OrientedConic<PeriapsisParam<U>, F> {
+impl<U: LengthUnit, F: ReferenceFrame, S: qtty::Real> OrientedConic<PeriapsisParam<U, S>, F> {
     /// Converts to semi-major-axis form, preserving orientation and frame.
     ///
     /// Returns `None` for parabolic shapes and for any non-finite converted
     /// semi-major axis.
-    pub fn to_semi_major_axis(&self) -> Option<OrientedConic<SemiMajorAxisParam<U>, F>> {
+    pub fn to_semi_major_axis(&self) -> Option<OrientedConic<SemiMajorAxisParam<U, S>, F>> {
         self.shape
             .to_semi_major_axis()
             .map(|sma| OrientedConic::new(sma, self.orientation))
     }
 }
 
-impl<U: LengthUnit, F: ReferenceFrame> OrientedConic<SemiMajorAxisParam<U>, F> {
+impl<U: LengthUnit, F: ReferenceFrame, S: qtty::Real> OrientedConic<SemiMajorAxisParam<U, S>, F> {
     /// Converts to periapsis-distance form, preserving orientation and frame.
     ///
     /// Returns `None` if the derived periapsis distance overflows or becomes
     /// non-finite.
-    pub fn to_periapsis(&self) -> Option<OrientedConic<PeriapsisParam<U>, F>> {
+    pub fn to_periapsis(&self) -> Option<OrientedConic<PeriapsisParam<U, S>, F>> {
         self.shape
             .to_periapsis()
             .map(|peri| OrientedConic::new(peri, self.orientation))
     }
 }
 
-impl<U: LengthUnit, F: ReferenceFrame> OrientedConic<TypedPeriapsisParam<U, Elliptic>, F> {
+impl<U: LengthUnit, F: ReferenceFrame, S: qtty::Real>
+    OrientedConic<TypedPeriapsisParam<U, Elliptic, S>, F>
+{
     /// Converts to elliptic semi-major-axis form, preserving orientation and frame.
     ///
     /// Returns `None` if the derived semi-major axis overflows or becomes
     /// non-finite.
     pub fn to_semi_major_axis(
         &self,
-    ) -> Option<OrientedConic<TypedSemiMajorAxisParam<U, Elliptic>, F>> {
+    ) -> Option<OrientedConic<TypedSemiMajorAxisParam<U, Elliptic, S>, F>> {
         self.shape
             .to_semi_major_axis()
             .map(|sma| OrientedConic::new(sma, *self.orientation()))
     }
 }
 
-impl<U: LengthUnit, F: ReferenceFrame> OrientedConic<TypedPeriapsisParam<U, Hyperbolic>, F> {
+impl<U: LengthUnit, F: ReferenceFrame, S: qtty::Real>
+    OrientedConic<TypedPeriapsisParam<U, Hyperbolic, S>, F>
+{
     /// Converts to hyperbolic semi-major-axis form, preserving orientation and frame.
     ///
     /// Returns `None` if the derived semi-major axis overflows or becomes
     /// non-finite.
     pub fn to_semi_major_axis(
         &self,
-    ) -> Option<OrientedConic<TypedSemiMajorAxisParam<U, Hyperbolic>, F>> {
+    ) -> Option<OrientedConic<TypedSemiMajorAxisParam<U, Hyperbolic, S>, F>> {
         self.shape
             .to_semi_major_axis()
             .map(|sma| OrientedConic::new(sma, *self.orientation()))
     }
 }
 
-impl<U: LengthUnit, K: NonParabolicKindMarker, F: ReferenceFrame>
-    OrientedConic<TypedSemiMajorAxisParam<U, K>, F>
+impl<U: LengthUnit, K: NonParabolicKindMarker, F: ReferenceFrame, S: qtty::Real>
+    OrientedConic<TypedSemiMajorAxisParam<U, K, S>, F>
 {
     /// Converts to periapsis-distance form, preserving orientation and frame.
     ///
     /// Returns `None` if the derived periapsis distance overflows or becomes
     /// non-finite.
-    pub fn to_periapsis(&self) -> Option<OrientedConic<TypedPeriapsisParam<U, K>, F>> {
+    pub fn to_periapsis(&self) -> Option<OrientedConic<TypedPeriapsisParam<U, K, S>, F>> {
         self.shape
             .to_periapsis()
             .map(|peri| OrientedConic::new(peri, *self.orientation()))

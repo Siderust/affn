@@ -6,9 +6,9 @@ use crate::frames::SphericalNaming;
 use crate::serde_utils::{collect_field, has_center_params, skip_unknown, take_required};
 use core::fmt;
 use core::marker::PhantomData;
-use qtty::angular::Degrees;
 use qtty::length::LengthUnit;
 use qtty::Quantity;
+use qtty::{unit::Degree, Real};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeStruct;
 use serde::Serializer;
@@ -16,14 +16,15 @@ use serde::{Deserialize, Serialize};
 
 use alloc::string::String;
 
-impl<C, F, U> Serialize for Position<C, F, U>
+impl<C, F, U, S> Serialize for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     C::Params: Serialize + 'static,
     F: SphericalNaming,
     U: LengthUnit,
+    S: Real + Serialize,
 {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    fn serialize<Ser: Serializer>(&self, serializer: Ser) -> Result<Ser::Ok, Ser::Error> {
         let polar_name = F::polar_name();
         let azimuth_name = F::azimuth_name();
         let distance_name = F::distance_name();
@@ -41,24 +42,26 @@ where
     }
 }
 
-impl<'de, C, F, U> Deserialize<'de> for Position<C, F, U>
+impl<'de, C, F, U, S> Deserialize<'de> for Position<C, F, U, S>
 where
     C: ReferenceCenter,
     C::Params: Deserialize<'de> + 'static,
     F: SphericalNaming,
     U: LengthUnit,
+    S: Real + Deserialize<'de>,
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct PositionVisitor<C, F, U>(PhantomData<(C, F, U)>);
+        struct PositionVisitor<C, F, U, S>(PhantomData<(C, F, U, S)>);
 
-        impl<'de, C, F, U> Visitor<'de> for PositionVisitor<C, F, U>
+        impl<'de, C, F, U, S> Visitor<'de> for PositionVisitor<C, F, U, S>
         where
             C: ReferenceCenter,
             C::Params: Deserialize<'de> + 'static,
             F: SphericalNaming,
             U: LengthUnit,
+            S: Real + Deserialize<'de>,
         {
-            type Value = Position<C, F, U>;
+            type Value = Position<C, F, U, S>;
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 write!(
@@ -75,9 +78,9 @@ where
                 let azimuth_name = F::azimuth_name();
                 let distance_name = F::distance_name();
 
-                let mut polar: Option<Degrees> = None;
-                let mut azimuth: Option<Degrees> = None;
-                let mut distance: Option<Quantity<U>> = None;
+                let mut polar: Option<Quantity<Degree, S>> = None;
+                let mut azimuth: Option<Quantity<Degree, S>> = None;
+                let mut distance: Option<Quantity<U, S>> = None;
                 let mut center_params: Option<C::Params> = None;
 
                 while let Some(key) = map.next_key::<String>()? {

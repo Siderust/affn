@@ -7,7 +7,7 @@ use core::ops::{Add, Mul, Neg, Sub};
 
 use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::unit::UnitMul;
-use qtty::{Quantity, Real, Scalar, Unit};
+use qtty::{Exact, Quantity, Real, Scalar, Unit};
 
 use crate::numerical::NumericalError;
 
@@ -84,14 +84,7 @@ where
         .fold(Quantity::zero(), |sum, product| sum + product)
 }
 
-/// Fallible unit-aware dot product for [`Real`] scalars.
-///
-/// Restricted to real scalars because qtty 0.9 provides checked multiply but
-/// not checked add. After each `try_mul`, the running sum is validated with
-/// [`Real::is_finite`]: overflow to infinity is reported as
-/// [`NumericalError::OutOfRange`] instead of returning a wrapped Exact sum.
-/// Exact scalars keep the ordinary [`dot_quantities`] operator, which inherits
-/// qtty's unchecked `Quantity` addition contract.
+/// Fallible unit-aware dot product with finite real accumulation.
 pub(crate) fn try_dot_quantities<A, B, S, const N: usize>(
     lhs: [Quantity<A, S>; N],
     rhs: [Quantity<B, S>; N],
@@ -112,6 +105,33 @@ where
         }
     }
     Ok(sum)
+}
+
+/// Unit-aware dot product with qtty's checked Exact multiplication and addition.
+pub(crate) fn try_dot_exact<A, B, S, const N: usize>(
+    lhs: [Quantity<A, S>; N],
+    rhs: [Quantity<B, S>; N],
+) -> Result<Quantity<<A as UnitMul<B>>::Output, S>, ConversionError>
+where
+    A: Unit + UnitMul<B>,
+    B: Unit,
+    S: Exact + ScalarUnitConvert,
+{
+    lhs.into_iter()
+        .zip(rhs)
+        .try_fold(Quantity::zero(), |sum, (a, b)| sum.try_add(a.try_mul(b)?))
+}
+
+/// Applies an Exact operation component by component, stopping on overflow.
+pub(crate) fn try_zip_exact<U: Unit, S: Exact, const N: usize>(
+    mut lhs: [Quantity<U, S>; N],
+    rhs: [Quantity<U, S>; N],
+    op: impl Fn(Quantity<U, S>, Quantity<U, S>) -> Result<Quantity<U, S>, ConversionError>,
+) -> Result<[Quantity<U, S>; N], ConversionError> {
+    for (a, b) in lhs.iter_mut().zip(rhs) {
+        *a = op(*a, b)?;
+    }
+    Ok(lhs)
 }
 
 /// Euclidean norm without intermediate overflow of squared components.

@@ -23,13 +23,14 @@ use core::marker::PhantomData;
 use core::ops::{Add, Mul, Neg, Sub};
 
 use crate::algebra::{Point2, Space, Vector2};
+use crate::cartesian::{CenterParamsMismatchError, ExactPositionDifferenceError};
 use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use crate::ops::{Isometry2, Rotation2, Translation2};
 use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::length::LengthUnit;
 use qtty::unit::UnitMul;
-use qtty::{Quantity, Real, Scalar, Transcendental, Unit};
+use qtty::{Exact, Quantity, Real, Scalar, Transcendental, Unit};
 
 #[derive(Debug, Copy, Clone)]
 pub struct PlanarSpace<C: ReferenceCenter, F: ReferenceFrame>(PhantomData<(C, F)>);
@@ -173,6 +174,18 @@ impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: ScalarUnitConvert> Vector<F, U,
     }
 }
 
+impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Exact + ScalarUnitConvert> Vector<F, U, S> {
+    /// Computes an Exact dot product, reporting an unrepresentable product or
+    /// partial sum as a qtty conversion error.
+    #[inline]
+    pub fn try_dot_exact(
+        &self,
+        other: &Self,
+    ) -> Result<Quantity<<U as UnitMul<U>>::Output, S>, ConversionError> {
+        crate::components::try_dot_exact(self.components(), other.components())
+    }
+}
+
 impl<F: ReferenceFrame, U: Unit + UnitMul<U>, S: Real + ScalarUnitConvert> Vector<F, U, S> {
     /// Fallible dot product with checked multiply and finite accumulation.
     #[inline]
@@ -299,6 +312,49 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
         C::Params: Clone,
     {
         Position::new_with_params(self.center_params.clone(), self.x(), self.y())
+    }
+}
+
+impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Exact> Position<C, F, U, S> {
+    /// Translates this point by an Exact displacement, checking each sum.
+    pub fn try_add_exact(&self, rhs: &Displacement<F, U, S>) -> Result<Self, ConversionError> {
+        Ok(Self {
+            xy: self
+                .xy
+                .try_add_exact(Vector2::from_components(rhs.components()))?,
+            center_params: self.center_params.clone(),
+        })
+    }
+
+    /// Translates this point backwards by an Exact displacement, checking each difference.
+    pub fn try_sub_vector_exact(
+        &self,
+        rhs: &Displacement<F, U, S>,
+    ) -> Result<Self, ConversionError> {
+        Ok(Self {
+            xy: self
+                .xy
+                .try_sub_vector_exact(Vector2::from_components(rhs.components()))?,
+            center_params: self.center_params.clone(),
+        })
+    }
+
+    /// Computes an Exact displacement after checking that the center parameters match.
+    pub fn try_sub_exact(
+        &self,
+        rhs: &Self,
+    ) -> Result<Displacement<F, U, S>, ExactPositionDifferenceError> {
+        if self.center_params != rhs.center_params {
+            return Err(ExactPositionDifferenceError::CenterMismatch(
+                CenterParamsMismatchError {
+                    operation: "planar try_sub_exact (Position - Position)",
+                },
+            ));
+        }
+        self.xy
+            .try_sub_exact(rhs.xy)
+            .map(|delta| Vector::from_components(delta.components()))
+            .map_err(ExactPositionDifferenceError::Arithmetic)
     }
 }
 

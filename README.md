@@ -27,7 +27,9 @@ use affn::qtty::unit::Meter;
 use affn::qtty::{Quantity, M};
 ```
 
-Prefer `affn::qtty` when exchanging values with `affn` APIs. Re-exporting does **not** force Cargo to unify incompatible `qtty` versions if another crate depends on a semver-incompatible release; crates that exchange `qtty` values should still agree on compatible dependency ranges. An incompatible `qtty` upgrade is treated as a potentially breaking change for `affn`.
+Use `affn::qtty` when exchanging values with `affn` APIs. If a direct
+dependency also supplies quantities to those APIs, use `qtty = "0.10"` for
+both paths so Cargo resolves them to the same types.
 
 ## `no_std` support
 
@@ -112,13 +114,14 @@ assert!((c.y().value() - 4.0).abs() < 1e-12);
 
 ## Scalar representations
 
-Affine algebra, Cartesian geometry and planar geometry accept a trailing qtty
-scalar parameter that defaults to `f64`. Storage and affine `+`/`-` work for
-every qtty [`Scalar`](https://docs.rs/qtty); magnitude and normalization require
-[`Real`](https://docs.rs/qtty); trigonometric constructions require
-[`Transcendental`](https://docs.rs/qtty). Exact scalars use `try_to_unit` for
-unit conversion. See [doc/scalar-algebra.md](doc/scalar-algebra.md) for the
-capability matrix, error contracts and migration notes.
+Affine algebra, Cartesian, planar and curvilinear geometry accept a trailing qtty
+scalar parameter that defaults to `f64`. Affine point and vector arithmetic
+works with qtty's [`Scalar`](https://docs.rs/qtty) types. Magnitude and
+normalization require [`Real`](https://docs.rs/qtty), and trigonometric
+constructions require [`Transcendental`](https://docs.rs/qtty). For Exact
+scalars, `try_to_unit` checks unit conversions and `try_dot_exact` checks dot
+products. See [doc/scalar-algebra.md](doc/scalar-algebra.md) for the capability
+matrix, error contracts and migration notes.
 
 ```rust
 use affn::cartesian::{Displacement, Position};
@@ -355,7 +358,7 @@ assert!((roundtrip.ellipsoidal_height().value() - geodetic.ellipsoidal_height().
 
 ## Spherical Position Angles
 
-`Direction<F>::position_angle_to(&other)` returns `Option<qtty::angular::Radians>`:
+`Direction<F, S>::position_angle_to(&other)` returns `Option<Quantity<Radian, S>>`:
 the great-circle bearing measured from increasing polar coordinate (north)
 towards increasing azimuth (east), normalized to `[0, 2π)`. It differs from
 `angular_separation()`, which measures angular distance. Coincident and antipodal

@@ -2,42 +2,33 @@
 
 use crate::{numerical, NumericalError};
 use core::marker::PhantomData;
-use qtty::{Quantity, Real, Unit};
+use qtty::convert::{ConversionError, ScalarUnitConvert};
+use qtty::{Exact, Quantity, Real, Scalar, Unit};
 
 /// A finite unit-typed translation vector in 2D space.
 ///
-/// Restricted to [`Real`] scalars so finiteness and safe negation are defined.
-///
-/// ```compile_fail
-/// use affn::ops::Translation2;
-/// use qtty::unit::Meter;
-/// let _ = Translation2::<Meter, i32>::ZERO;
-/// ```
+/// Real offsets are checked for finiteness at construction. Exact offsets
+/// use checked arithmetic through the Exact methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Translation2<U: Unit, S: Real = f64> {
+pub struct Translation2<U: Unit, S: Scalar = f64> {
     v: [S; 2],
     _unit: PhantomData<U>,
 }
 
-impl<U: Unit, S: Real> Translation2<U, S> {
+impl<U: Unit, S: Scalar> Translation2<U, S> {
     /// Zero translation.
     pub const ZERO: Self = Self {
         v: [S::ZERO, S::ZERO],
         _unit: PhantomData,
     };
 
-    /// Creates a translation without finiteness checks (crate-internal only).
+    /// Constructs an offset whose scalar values already satisfy its domain.
     #[inline]
     pub(crate) const fn from_array_unchecked(v: [S; 2]) -> Self {
         Self {
             v,
             _unit: PhantomData,
         }
-    }
-
-    #[inline]
-    pub(super) fn shift(&self, input: [S; 2]) -> [S; 2] {
-        crate::components::add(input, self.v)
     }
 
     #[inline]
@@ -50,6 +41,13 @@ impl<U: Unit, S: Real> Translation2<U, S> {
     #[must_use]
     pub fn as_quantities(&self) -> [Quantity<U, S>; 2] {
         [Quantity::new(self.v[0]), Quantity::new(self.v[1])]
+    }
+}
+
+impl<U: Unit, S: Real> Translation2<U, S> {
+    #[inline]
+    pub(super) fn shift(&self, input: [S; 2]) -> [S; 2] {
+        crate::components::add(input, self.v)
     }
 
     /// Creates a translation from finite components in unit `U`.
@@ -110,7 +108,64 @@ impl<U: Unit, S: Real> Translation2<U, S> {
     }
 }
 
-impl<U: Unit, S: Real> Default for Translation2<U, S> {
+impl<U: Unit, S: Exact> Translation2<U, S> {
+    /// Constructs a translation from Exact components expressed in unit `U`.
+    #[must_use]
+    pub const fn from_exact(v: [Quantity<U, S>; 2]) -> Self {
+        Self::from_array_unchecked([v[0].value(), v[1].value()])
+    }
+
+    /// Applies this Exact offset to typed coordinates, checking each sum.
+    pub fn try_apply_quantities(
+        &self,
+        point: [Quantity<U, S>; 2],
+    ) -> Result<[Quantity<U, S>; 2], ConversionError> {
+        crate::components::try_zip_exact(point, self.as_quantities(), Quantity::try_add)
+    }
+
+    /// Applies this Exact offset to values expressed in unit `U`.
+    pub fn try_apply_array(&self, point: [S; 2]) -> Result<[S; 2], ConversionError> {
+        self.try_apply_quantities(point.map(Quantity::new))
+            .map(|result| result.map(Quantity::value))
+    }
+
+    /// Composes Exact offsets, reporting overflow of any component.
+    pub fn try_compose(&self, other: &Self) -> Result<Self, ConversionError> {
+        self.try_apply_quantities(other.as_quantities())
+            .map(Self::from_exact)
+    }
+
+    /// Converts components to another unit under qtty's exact conversion policy.
+    pub fn try_to_unit<U2: Unit<Dim = U::Dim, Kind = U::Kind>>(
+        &self,
+    ) -> Result<Translation2<U2, S>, ConversionError>
+    where
+        S: ScalarUnitConvert,
+    {
+        crate::components::try_to_unit(self.as_quantities()).map(Translation2::from_exact)
+    }
+
+    /// Returns the inverse of a signed Exact offset, or overflow if a
+    /// component cannot be negated.
+    ///
+    /// ```compile_fail
+    /// use affn::ops::Translation2;
+    /// use qtty::unit::Meter;
+    /// let _ = Translation2::<Meter, u32>::ZERO.try_inverse();
+    /// ```
+    pub fn try_inverse(&self) -> Result<Self, ConversionError>
+    where
+        S: core::ops::Neg<Output = S>,
+    {
+        let mut inverse = self.as_quantities();
+        for component in &mut inverse {
+            *component = component.try_neg()?;
+        }
+        Ok(Self::from_exact(inverse))
+    }
+}
+
+impl<U: Unit, S: Scalar> Default for Translation2<U, S> {
     fn default() -> Self {
         Self::ZERO
     }

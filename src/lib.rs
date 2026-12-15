@@ -226,8 +226,8 @@ pub use ops::{Isometry3, Rotation3, Translation3};
 
 // Re-export concrete Position/Direction types for standalone usage
 pub use cartesian::{
-    Acceleration, CenterParamsMismatchError, Direction as CartesianDirection, Displacement, Force,
-    Position, Vector, Velocity,
+    Acceleration, CenterParamsMismatchError, Direction as CartesianDirection, Displacement,
+    ExactPositionDifferenceError, Force, Position, Vector, Velocity,
 };
 pub use conic::{
     ClassifiedPeriapsisParam, ClassifiedSemiMajorAxisParam, ConicKind, ConicOrientation,

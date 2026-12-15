@@ -22,11 +22,14 @@ pub trait NonParabolicKindMarker: KindMarker {}
 /// `TypedSemiMajorAxisParam` implement this trait. Because all shapes are
 /// validated at construction time, `kind()` is infallible.
 pub trait ConicShape: sealed::ConicShapeSealed + Copy + Clone + fmt::Debug {
+    /// Scalar representation of the characteristic length and eccentricity.
+    type Scalar: qtty::Real;
+
     /// Human-readable name for the characteristic length field.
     fn shape_name() -> &'static str;
 
     /// The orbital eccentricity stored in this shape.
-    fn eccentricity(&self) -> f64;
+    fn eccentricity(&self) -> Self::Scalar;
 
     /// Classifies the conic from its eccentricity. Always succeeds on a
     /// validly-constructed shape.

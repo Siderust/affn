@@ -54,7 +54,7 @@ use core::ops::{Add, Neg, Sub};
 
 use qtty::convert::{ConversionError, ScalarUnitConvert};
 use qtty::unit::UnitMul;
-use qtty::{Quantity, Real, Scalar, Unit};
+use qtty::{Exact, Quantity, Real, Scalar, Unit};
 
 /// Marker trait for an affine space or coordinate axis.
 ///
@@ -174,15 +174,9 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
 
     /// Computes the inner product, reporting unrepresentable results.
     ///
-    /// Restricted to [`Real`] scalars: qtty 0.9 provides checked multiply but
-    /// not checked add, so fully checked accumulation is only defined where
-    /// overflow is observable as a non-finite sum. Non-finite inputs return
-    /// [`NumericalError::NonFiniteInput`](crate::NumericalError::NonFiniteInput).
-    /// Each product uses [`Quantity::try_mul`]; product overflow or a
-    /// non-finite running sum returns
-    /// [`NumericalError::OutOfRange`](crate::NumericalError::OutOfRange).
-    /// Exact scalars keep ordinary [`Self::dot`], which inherits unchecked
-    /// `Quantity` addition.
+    /// Non-finite inputs return `NonFiniteInput`. Unrepresentable products
+    /// and non-finite intermediate sums return `OutOfRange`.
+    /// For Exact scalars use [`Self::try_dot_exact`].
     #[inline]
     pub fn try_dot<V>(
         self,
@@ -194,6 +188,23 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Vector<Sp, U, N, S> {
         U: UnitMul<V>,
     {
         crate::components::try_dot_quantities(self.components, rhs.components)
+    }
+
+    /// Computes the inner product with Exact multiplication and accumulation.
+    ///
+    /// Reports the first unrepresentable product or partial sum as a qtty
+    /// conversion error. Each product keeps the unit chosen by qtty.
+    #[inline]
+    pub fn try_dot_exact<V>(
+        self,
+        rhs: Vector<Sp, V, N, S>,
+    ) -> Result<Quantity<<U as UnitMul<V>>::Output, S>, ConversionError>
+    where
+        S: Exact + ScalarUnitConvert,
+        V: Unit,
+        U: UnitMul<V>,
+    {
+        crate::components::try_dot_exact(self.components, rhs.components)
     }
 
     /// Converts this vector to another unit of the same dimension.
@@ -266,6 +277,36 @@ impl<Sp: Space, U: Unit, const N: usize, S: Scalar> Point<Sp, U, N, S> {
     #[must_use]
     pub fn coordinate(&self, index: usize) -> Quantity<U, S> {
         self.coordinates[index]
+    }
+
+    /// Translates this point by an Exact vector, checking each sum.
+    pub fn try_add_exact(self, rhs: Vector<Sp, U, N, S>) -> Result<Self, ConversionError>
+    where
+        S: Exact,
+    {
+        let coordinates =
+            crate::components::try_zip_exact(self.coordinates, rhs.components, Quantity::try_add)?;
+        Ok(Self::from_coordinates(coordinates))
+    }
+
+    /// Translates this point backwards by an Exact vector, checking each difference.
+    pub fn try_sub_vector_exact(self, rhs: Vector<Sp, U, N, S>) -> Result<Self, ConversionError>
+    where
+        S: Exact,
+    {
+        let coordinates =
+            crate::components::try_zip_exact(self.coordinates, rhs.components, Quantity::try_sub)?;
+        Ok(Self::from_coordinates(coordinates))
+    }
+
+    /// Computes the Exact displacement from another point, checking each difference.
+    pub fn try_sub_exact(self, rhs: Self) -> Result<Vector<Sp, U, N, S>, ConversionError>
+    where
+        S: Exact,
+    {
+        let components =
+            crate::components::try_zip_exact(self.coordinates, rhs.coordinates, Quantity::try_sub)?;
+        Ok(Vector::from_components(components))
     }
 
     /// Converts this point to another unit of the same dimension.
