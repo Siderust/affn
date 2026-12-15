@@ -159,31 +159,48 @@ impl<S: Transcendental> UnitQuaternion<S> {
     ///
     /// # Path selection
     ///
-    /// Unit quaternions `q` and `-q` represent the same rotation. The kernel
-    /// selects the endpoint sign that makes the S³ inner product nonnegative,
-    /// so the interpolated arc is the shortest geodesic of length at most π
-    /// on SO(3). When the relative rotation is exactly a half turn the two
-    /// candidate arcs have equal length; the tie is broken by keeping the
-    /// supplied endpoint when the inner product is zero (no sign flip).
-    /// Antipodal quaternion *representations* of one orientation are distinct
-    /// from a physical half-turn between two orientations: the former have
-    /// absolute inner product one after the sign choice and collapse to a
-    /// constant path, while the latter have an absolute inner product of zero.
+    /// Unit quaternions `q` and `-q` represent the same rotation. When the
+    /// relative SO(3) angle is strictly less than π, the kernel selects the
+    /// endpoint sign that makes the S³ inner product positive and both signs
+    /// therefore follow the same unique shortest geodesic. That is quaternion
+    /// sign equivalence of the *trajectory* for unique shortest paths.
     ///
-    /// The complementary (long) S³ arc is not offered by this method. That
-    /// policy would reverse the sign choice and is left unimplemented until a
-    /// separate requirement needs it.
+    /// A physical half turn (relative SO(3) angle exactly π) is different:
+    /// the absolute inner product is zero, so two opposite S³ arcs have equal
+    /// length and project to two equally valid shortest SO(3) geodesics. The
+    /// tie is broken by keeping the supplied endpoint (no sign flip when the
+    /// inner product is zero). Passing `-end` instead selects the other
+    /// geodesic. Endpoint orientations remain sign-equivalent, but the
+    /// intermediate orientations generally do not: interpolation is therefore
+    /// **not** unconditionally sign-invariant at an exact half turn.
+    ///
+    /// Antipodal quaternion *representations* of one orientation (`q` and
+    /// `-q` as the two endpoints) are again different from a half turn: after
+    /// the sign choice their absolute inner product is one and the path is
+    /// constant.
+    ///
+    /// The complementary (long) S³ arc for angles below π is not offered by
+    /// this method.
     ///
     /// # Numerical policy
     ///
     /// Non-finite `t` returns [`NumericalError::NonFiniteInput`]. Values
     /// outside `[0, 1]` return [`NumericalError::OutOfRange`]; the default API
-    /// never clamps or extrapolates. Near-identical orientations fall back to
-    /// normalized linear interpolation (NLERP) when
-    /// `1 - cos ω ≤ max(1e-14, 32 ε)`. At that gate the relative difference
-    /// between NLERP and SLERP is `O(ω²)` and lies below working precision,
-    /// while avoiding division by a vanishing `sin ω`. Every branch finishes
-    /// through the existing unit-normalization constructor.
+    /// never clamps or extrapolates.
+    ///
+    /// Near-identical orientations fall back to normalized linear
+    /// interpolation (NLERP) when `1 - cos ω ≤ max(1e-14, 32 ε)`, where ω is
+    /// the S³ angle after sign selection and ε is machine epsilon. On the
+    /// great circle through the endpoints, the absolute S³ angular difference
+    /// between NLERP and SLERP is at most about `0.017 ω³` (and vanishes at
+    /// `t ∈ {0, 1/2, 1}`). The corresponding absolute SO(3) geodesic-angle
+    /// difference is twice that, about `0.034 ω³`. Relative to ω the leading
+    /// term is `O(ω²)`. At this gate those absolute discrepancies are far
+    /// below one ulp of radian for `f64` and about `10⁻⁹` rad for `f32`, while
+    /// `sin ω ≳ 8√ε` keeps the SLERP division well conditioned. Floating-point
+    /// rounding of `sin`/`atan2` remains a separate error source of order a
+    /// few ulps of the computed weights. Every branch finishes through the
+    /// existing unit-normalization constructor.
     ///
     /// # Kinematic scope
     ///
@@ -223,7 +240,7 @@ impl<S: Transcendental> UnitQuaternion<S> {
         }
 
         let one_minus_cos = S::ONE - cos_omega;
-        // NLERP gate: keep the historical f64 threshold and at least 32 ulps.
+        // NLERP when 1 - cos ω is at most max(1e-14, 32 ε); see method docs.
         if one_minus_cos <= numerical::tolerance::<S>(1e-14, 32.0) {
             let blended = [
                 start[0] + t * (end_components[0] - start[0]),

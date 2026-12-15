@@ -1,9 +1,12 @@
 //! Interpolate a spacecraft slew along the shortest rotational geodesic.
 //!
 //! Two validated body attitudes are blended with quaternion SLERP. The example
-//! checks endpoint behaviour, shortest-path selection under opposite quaternion
-//! signs, typed vector application, and proportional angular distance. SLERP
-//! alone does not impose physical rate or acceleration limits.
+//! checks endpoint behaviour, sign-equivalent trajectories for a unique
+//! shortest path (relative angle below π), typed vector application, and
+//! proportional angular distance. At an exact half turn, opposite endpoint
+//! signs can select different equally short geodesics; that case is covered by
+//! the regression suite rather than this example. SLERP alone does not impose
+//! physical rate or acceleration limits.
 
 use affn::cartesian::Vector;
 use affn::transform::BasisChange;
