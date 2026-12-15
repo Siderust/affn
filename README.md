@@ -424,6 +424,16 @@ bearings return `None`. Both directions share a frame at compile time; callers
 ensure a common observation origin when needed. See the method documentation
 for a runnable example and the numerical policy.
 
+## Spherical reference surfaces
+
+Use [`spherical::Sphere`](https://docs.rs/affn/latest/affn/spherical/struct.Sphere.html)
+with an explicit typed radius and center parameters. It accepts Cartesian
+positions in the same center, frame, length unit, and scalar. Project an
+off-surface position radially, then use surface positions to compute unit
+normals, inward nadir, and shortest great-circle distances. The sphere works
+with `f32` and `f64` in core-only builds. For ellipsoids, the existing
+`ellipsoidal::Position` provides geodetic coordinates and Cartesian conversion.
+
 ## Built-In Astro Frames (optional)
 
 Enable the `astro` feature to use the built-in astronomy and geodesy marker frames:
@@ -451,6 +461,7 @@ Run the included examples:
 - `cargo run --example 13_typed_trajectory_interpolation`
 - `cargo run --example 14_rotation_representations`
 - `cargo run --example 15_typed_frame_rotations`
+- `cargo run --example 16_spherical_reference_surface`
 
 Examples 06–12 cover scalar capabilities, exact arithmetic and reference
 transforms. Enable `scalar-rational` for example 08.
