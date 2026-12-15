@@ -85,6 +85,8 @@ pub trait ReferenceFrame: Copy + Clone + core::fmt::Debug {
 ///
 /// This trait is used by serde implementations to serialize/deserialize
 /// spherical coordinates with astronomically-appropriate field names.
+/// Names in each representation must be nonempty and pairwise distinct.
+/// The name `center_params` is reserved for center context.
 ///
 /// # Default Implementation
 ///

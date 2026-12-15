@@ -4,6 +4,7 @@ use qtty::angular::{Degrees, Radians};
 #[allow(unused_imports)]
 use qtty::length::{Kilometers, Meters};
 use qtty::unit::Meter;
+use qtty::Quantity;
 use qtty::{DEG, M};
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct TestFrame;
@@ -353,14 +354,18 @@ fn error_is_std_error() {
 
 #[test]
 fn parabolic_conic_kind() {
-    assert_eq!(Parabolic::conic_kind(), ConicKind::Parabolic);
+    assert_eq!(Parabolic::KIND, ConicKind::Parabolic);
 }
 
 // ==================== PeriapsisParam extra coverage ====================
 
 #[test]
-fn periapsis_new_unchecked_stores_values() {
-    let p = PeriapsisParam::new_unchecked(2.0 * M, 0.6);
+fn periapsis_const_constructor_stores_values() {
+    const P: PeriapsisParam<Meter> = match PeriapsisParam::try_new_const(Quantity::new(2.0), 0.6) {
+        Ok(shape) => shape,
+        Err(_) => panic!("valid periapsis shape"),
+    };
+    let p = P;
     assert_eq!(p.periapsis_distance(), 2.0 * M);
     assert_eq!(p.eccentricity(), 0.6);
 }
@@ -421,8 +426,13 @@ fn typed_periapsis_to_semi_major_axis_hyperbolic() {
 // ==================== SemiMajorAxisParam extra coverage ====================
 
 #[test]
-fn sma_new_unchecked_stores_values() {
-    let s = SemiMajorAxisParam::new_unchecked(5.0 * M, 0.3);
+fn sma_const_constructor_stores_values() {
+    const SHAPE: SemiMajorAxisParam<Meter> =
+        match SemiMajorAxisParam::try_new_const(Quantity::new(5.0), 0.3) {
+            Ok(shape) => shape,
+            Err(_) => panic!("valid semi-major-axis shape"),
+        };
+    let s = SHAPE;
     assert_eq!(s.semi_major_axis(), 5.0 * M);
     assert_eq!(s.eccentricity(), 0.3);
 }
@@ -557,8 +567,9 @@ fn oriented_conic_typed_sma_to_periapsis() {
 // ==================== ConicOrientation extra coverage ====================
 
 #[test]
-fn orientation_new_unchecked_stores_values() {
-    let o = ConicOrientation::<TestFrame>::new(10.0 * DEG, 20.0 * DEG, 30.0 * DEG);
+fn orientation_const_constructor_stores_values() {
+    let o =
+        ConicOrientation::<TestFrame>::from_canonical(10.0 * DEG, 20.0 * DEG, 30.0 * DEG).unwrap();
     assert_eq!(o.inclination(), 10.0 * DEG);
     assert_eq!(o.longitude_of_ascending_node(), 20.0 * DEG);
     assert_eq!(o.argument_of_periapsis(), 30.0 * DEG);
@@ -695,4 +706,38 @@ fn orientation_try_new_strict_rejects_nan() {
         ),
         Err(ConicValidationError::InvalidOrientation)
     );
+}
+
+#[test]
+fn const_conic_construction_enforces_the_geometric_domain() {
+    const BAD_PERIAPSIS: Result<PeriapsisParam<Meter>, ConicValidationError> =
+        PeriapsisParam::try_new_const(Quantity::new(0.0), 0.6);
+    assert!(matches!(
+        BAD_PERIAPSIS,
+        Err(ConicValidationError::InvalidPeriapsisDistance)
+    ));
+
+    const PARABOLIC_AXIS: Result<SemiMajorAxisParam<Meter>, ConicValidationError> =
+        SemiMajorAxisParam::try_new_const(Quantity::new(1.0), 1.0);
+    assert!(matches!(
+        PARABOLIC_AXIS,
+        Err(ConicValidationError::ParabolicSemiMajorAxis)
+    ));
+
+    const HYPERBOLA: SemiMajorAxisParam<Meter> =
+        match SemiMajorAxisParam::try_new_const(Quantity::new(1.0), 2.0) {
+            Ok(shape) => shape,
+            Err(_) => panic!("valid hyperbolic parameters"),
+        };
+    const WRONG_KIND: Option<TypedSemiMajorAxisParam<Meter, Elliptic>> =
+        TypedSemiMajorAxisParam::new_const(HYPERBOLA);
+    assert!(WRONG_KIND.is_none());
+
+    assert!(matches!(
+        ConicOrientation::<TestFrame>::from_canonical(10.0 * DEG, 360.0 * DEG, 30.0 * DEG),
+        Err(ConicValidationError::OutOfRange {
+            field: "longitude_of_ascending_node",
+            ..
+        })
+    ));
 }

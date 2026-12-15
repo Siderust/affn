@@ -60,10 +60,10 @@ use crate::centers::ReferenceCenter;
 use crate::frames::ReferenceFrame;
 use qtty::length::LengthUnit;
 use qtty::unit::Radian;
-use qtty::{Quantity, Real, Scalar, Transcendental};
+use qtty::{Quantity, Real, Transcendental};
 
 use core::marker::PhantomData;
-use core::ops::Mul;
+use core::ops::{Mul, Neg};
 
 /// A unit vector representing orientation in 3D space.
 ///
@@ -326,7 +326,7 @@ forward_ref_binop! { impl[F: ReferenceFrame, U: LengthUnit, S: Real] Mul, mul fo
 impl<F: ReferenceFrame, S: Real> Direction<F, S> {
     /// Computes the dot product with another direction.
     ///
-    /// Returns cosine of the angle between directions (range: -1 to 1).
+    /// Returns the cosine of the angle between directions, up to rounding error.
     #[inline]
     pub fn dot(&self, other: &Self) -> S {
         self.xyz.raw_dot(&other.xyz)
@@ -349,23 +349,27 @@ impl<F: ReferenceFrame, S: Real> Direction<F, S> {
             })
             .flatten()
     }
+}
 
-    /// Negates the direction (points in opposite direction).
+impl<F: ReferenceFrame, S: Real> Neg for Direction<F, S> {
+    type Output = Self;
+
+    /// Returns the opposite direction in the same frame.
     #[inline]
-    pub fn negate(&self) -> Self {
+    fn neg(self) -> Self {
         Self::from_xyz_unchecked(XYZ(self.xyz.0.map(crate::numerical::negate)))
     }
 }
 
 impl<F: ReferenceFrame, S: Transcendental> Direction<F, S> {
-    /// Returns the angle between this direction and another as a typed
-    /// radian quantity.
+    /// Returns the unsigned angle between directions in radians, in `[0, π]`.
+    ///
+    /// The cross product's norm retains small angles when the dot product
+    /// rounds to ±1.
     #[inline]
-    pub fn angle_to(&self, other: &Self) -> Quantity<Radian, S> {
-        let one = S::ONE;
-        let minus_one = S::ZERO - one;
-        // Clamp to handle floating-point errors at extremes
-        Quantity::new(Scalar::min(Scalar::max(self.dot(other), minus_one), one).acos())
+    pub fn angular_separation(&self, other: &Self) -> Quantity<Radian, S> {
+        let sine = self.xyz.raw_cross(&other.xyz).raw_norm();
+        Quantity::new(sine.atan2(self.dot(other)))
     }
 }
 
@@ -388,14 +392,6 @@ impl<F: ReferenceFrame, S: Transcendental> Direction<F, S> {
 // =============================================================================
 // Display
 // =============================================================================
-
-#[cfg(feature = "alloc")]
-impl<F: ReferenceFrame, S: Real> Direction<F, S> {
-    /// Returns a formatted string representation.
-    pub fn display(&self) -> alloc::string::String {
-        alloc::format!("{self}")
-    }
-}
 
 impl_quantity_fmt_triplet! {
     impl[F, S] for Direction<F, S>
@@ -472,7 +468,7 @@ mod tests {
         assert!((a.dot(&a) - 1.0).abs() < 1e-12);
 
         // Opposite directions have dot product -1
-        assert!((a.dot(&a.negate()) + 1.0).abs() < 1e-12);
+        assert!((a.dot(&(-a)) + 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -494,7 +490,7 @@ mod tests {
     fn test_direction_angle() {
         let a = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let b = Direction::<TestFrame>::new(0.0, 1.0, 0.0).unwrap();
-        let angle = a.angle_to(&b);
+        let angle = a.angular_separation(&b);
         assert!((angle.value() - core::f64::consts::FRAC_PI_2).abs() < 1e-12);
     }
 
@@ -545,7 +541,7 @@ mod tests {
     #[test]
     fn test_direction_display() {
         let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
-        let text = dir.display();
+        let text = alloc::format!("{dir}");
         assert!(text.contains("Frame: TestFrame"));
         assert!(text.contains("X: 1"));
 

@@ -13,9 +13,7 @@ pub struct Elliptic;
 impl sealed::KindMarkerSealed for Elliptic {}
 
 impl KindMarker for Elliptic {
-    fn conic_kind() -> ConicKind {
-        ConicKind::Elliptic
-    }
+    const KIND: ConicKind = ConicKind::Elliptic;
 }
 
 impl NonParabolicKindMarker for Elliptic {}

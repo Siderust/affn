@@ -170,7 +170,7 @@ impl<S: Real> Rotation3<S> {
     /// Applies this rotation to an `XYZ<S>`.
     #[inline]
     #[must_use]
-    pub fn apply_xyz(&self, xyz: XYZ<S>) -> XYZ<S> {
+    pub(crate) fn apply_xyz(&self, xyz: XYZ<S>) -> XYZ<S> {
         let [x, y, z] = self.apply_array([xyz.x(), xyz.y(), xyz.z()]);
         XYZ::new(x, y, z)
     }

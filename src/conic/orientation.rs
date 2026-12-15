@@ -123,23 +123,6 @@ impl<F: ReferenceFrame, S: Real> ConicOrientation<F, S> {
         })
     }
 
-    /// Constructs an orientation without validation.
-    ///
-    /// Intended for trusted or compile-time data where finiteness has already
-    /// been established by the caller.
-    pub const fn new(
-        inclination: Angle<S>,
-        longitude_of_ascending_node: Angle<S>,
-        argument_of_periapsis: Angle<S>,
-    ) -> Self {
-        Self {
-            inclination,
-            longitude_of_ascending_node,
-            argument_of_periapsis,
-            _frame: PhantomData,
-        }
-    }
-
     /// Returns the stored inclination of the conic plane.
     #[inline]
     pub const fn inclination(&self) -> Angle<S> {
@@ -156,6 +139,40 @@ impl<F: ReferenceFrame, S: Real> ConicOrientation<F, S> {
     #[inline]
     pub const fn argument_of_periapsis(&self) -> Angle<S> {
         self.argument_of_periapsis
+    }
+}
+
+impl<F: ReferenceFrame> ConicOrientation<F> {
+    /// Constructs an `f64` orientation from canonical angles in a const context.
+    ///
+    /// Inclination must be in `[0°, 180°]`. Both other angles must be in
+    /// `[0°, 360°)`. All three angles must be finite.
+    pub const fn from_canonical(
+        inclination: Angle<f64>,
+        longitude_of_ascending_node: Angle<f64>,
+        argument_of_periapsis: Angle<f64>,
+    ) -> Result<Self, ConicValidationError> {
+        let i = inclination.value();
+        let lan = longitude_of_ascending_node.value();
+        let aop = argument_of_periapsis.value();
+        if !i.is_finite() || !lan.is_finite() || !aop.is_finite() {
+            return Err(ConicValidationError::InvalidOrientation);
+        }
+        let (field, value) = if i < 0.0 || i > 180.0 {
+            ("inclination", i)
+        } else if lan < 0.0 || lan >= 360.0 {
+            ("longitude_of_ascending_node", lan)
+        } else if aop < 0.0 || aop >= 360.0 {
+            ("argument_of_periapsis", aop)
+        } else {
+            return Ok(Self {
+                inclination,
+                longitude_of_ascending_node,
+                argument_of_periapsis,
+                _frame: PhantomData,
+            });
+        };
+        Err(ConicValidationError::OutOfRange { field, value })
     }
 }
 
@@ -188,7 +205,7 @@ mod orientation_serde {
     {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
             let proxy = ConicOrientationProxy::deserialize(d)?;
-            ConicOrientation::try_new(
+            ConicOrientation::try_new_strict(
                 proxy.inclination,
                 proxy.longitude_of_ascending_node,
                 proxy.argument_of_periapsis,

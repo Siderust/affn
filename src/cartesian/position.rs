@@ -111,6 +111,40 @@ impl core::fmt::Display for CenterParamsMismatchError {
 
 impl core::error::Error for CenterParamsMismatchError {}
 
+/// Failure of a real-valued operation between positions.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum PositionError {
+    /// The positions use different runtime center parameters.
+    CenterMismatch(CenterParamsMismatchError),
+    /// The coordinates or result violate the numerical contract.
+    Numerical(crate::NumericalError),
+}
+
+impl From<crate::NumericalError> for PositionError {
+    fn from(error: crate::NumericalError) -> Self {
+        Self::Numerical(error)
+    }
+}
+
+impl core::fmt::Display for PositionError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::CenterMismatch(error) => error.fmt(f),
+            Self::Numerical(error) => error.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for PositionError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::CenterMismatch(error) => Some(error),
+            Self::Numerical(error) => Some(error),
+        }
+    }
+}
+
 /// Failure to compute a displacement between positions with Exact coordinates.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -381,32 +415,34 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, 
         self.xyz.magnitude()
     }
 
-    /// Computes the distance to another position in the same center and frame.
+    /// Computes the Euclidean distance to another position in the same frame
+    /// and center. The result uses unit `U` and scalar `S`.
     ///
-    /// For runtime-parameterized centers, use [`try_distance_to`](Self::try_distance_to).
+    /// Reports mismatched center parameters, non-finite inputs, and differences
+    /// or distances outside the representable range.
     #[inline]
-    pub fn distance_to(&self, other: &Self) -> Quantity<U, S>
-    where
-        C: ReferenceCenter<Params = ()>,
-    {
-        (self.xyz - other.xyz).magnitude()
+    pub fn try_distance_to(&self, other: &Self) -> Result<Quantity<U, S>, PositionError> {
+        let distance = self
+            .finite_displacement_to(other, "try_distance_to")?
+            .magnitude();
+        if !distance.is_finite() {
+            return Err(crate::NumericalError::OutOfRange.into());
+        }
+        Ok(distance)
     }
 
-    /// Checked version of [`distance_to`](Self::distance_to) that returns `Err`
-    /// instead of panicking when center parameters don't match.
-    ///
-    /// For centers with `Params = ()`, this always succeeds.
-    #[inline]
-    pub fn try_distance_to(&self, other: &Self) -> Result<Quantity<U, S>, CenterParamsMismatchError>
-    where
-        C::Params: PartialEq,
-    {
+    pub(crate) fn finite_displacement_to(
+        &self,
+        other: &Self,
+        operation: &'static str,
+    ) -> Result<Displacement<F, U, S>, PositionError> {
         if self.center_params != other.center_params {
-            return Err(CenterParamsMismatchError {
-                operation: "distance_to",
-            });
+            return Err(PositionError::CenterMismatch(CenterParamsMismatchError {
+                operation,
+            }));
         }
-        Ok((self.xyz - other.xyz).magnitude())
+        let components = crate::components::finite_difference(other.xyz.0, self.xyz.0)?;
+        Ok(Displacement::from_array(components))
     }
 
     /// Returns the direction (unit vector) from the center to this position.
@@ -796,7 +832,7 @@ mod tests {
     fn test_position_distance_to_and_sub_methods() {
         let a = TestPos::new(0.0, 0.0, 0.0);
         let b = TestPos::new(0.0, 3.0, 4.0);
-        let dist = a.distance_to(&b);
+        let dist = a.try_distance_to(&b).unwrap();
         assert!((dist.value() - 5.0).abs() < 1e-12);
 
         let disp: TestDisp = b - a;
@@ -870,7 +906,6 @@ mod tests {
 
     #[test]
     fn test_distance_to_same_params_succeeds() {
-        // Parameterized centers must use try_distance_to; distance_to requires Params = ().
         let params = TestParams { id: 1 };
         let a = ParamPos::new_with_params(params.clone(), 0.0, 0.0, 0.0);
         let b = ParamPos::new_with_params(params, 3.0, 4.0, 0.0);
@@ -940,7 +975,7 @@ mod tests {
         // For Params = (), operations are trivially valid (compile-time guarantee)
         let a = TestPos::new(0.0, 0.0, 0.0);
         let b = TestPos::new(3.0, 4.0, 0.0);
-        assert!((a.distance_to(&b).value() - 5.0).abs() < 1e-12);
+        assert!((a.try_distance_to(&b).unwrap().value() - 5.0).abs() < 1e-12);
         assert!(a.try_distance_to(&b).is_ok());
         assert!(b.checked_sub(&a).is_ok());
     }

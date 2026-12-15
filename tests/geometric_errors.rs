@@ -1,4 +1,4 @@
-use affn::cartesian::{self, line_of_sight_with_distance};
+use affn::cartesian::{self, line_of_sight_with_distance, PositionError};
 use affn::ellipsoid::{Ellipsoid, HasEllipsoid, Wgs84};
 use affn::ellipsoidal::{self, GeodeticError};
 use affn::ops::{Rotation2, Rotation3};
@@ -78,11 +78,11 @@ fn invalid_rotation_parameters_report_the_cause() {
         Err(NumericalError::NonFiniteInput)
     );
     assert_eq!(
-        Rotation2::new(Radians::new(f64::INFINITY)),
+        Rotation2::from_angle(Radians::new(f64::INFINITY)),
         Err(NumericalError::NonFiniteInput)
     );
     assert_eq!(
-        Rotation2::from_matrix([[1.0, 0.0], [0.0, -1.0]]),
+        Rotation2::try_from_matrix([[1.0, 0.0], [0.0, -1.0]]),
         Err(NumericalError::InvalidRotation)
     );
     let rotated = Rotation3::from_axis_angle([0.0, 0.0, f64::MAX], quarter_turn)
@@ -97,7 +97,7 @@ fn spherical_and_line_of_sight_handle_singularities_and_overflow() {
     let origin = Point::new(0.0, 0.0, 0.0);
     assert!(matches!(
         cartesian::line_of_sight(&origin, &origin),
-        Err(NumericalError::ZeroVector)
+        Err(PositionError::Numerical(NumericalError::ZeroVector))
     ));
     let position = Point::new(f64::MAX, f64::MAX, 0.0);
     assert!(matches!(
@@ -106,7 +106,7 @@ fn spherical_and_line_of_sight_handle_singularities_and_overflow() {
     ));
     assert!(matches!(
         line_of_sight_with_distance(&origin, &position),
-        Err(NumericalError::OutOfRange)
+        Err(PositionError::Numerical(NumericalError::OutOfRange))
     ));
     let position = Point::new(-0.0, -0.0, f64::MIN_POSITIVE);
     let spherical = position.to_spherical().unwrap();
@@ -162,7 +162,7 @@ fn rotations_preserve_proper_orthogonality_in_long_chains() {
     );
     let angle = 0.001;
     let step = Rotation3::rz(Radians::new(angle)).unwrap();
-    let step2 = Rotation2::new(Radians::new(angle)).unwrap();
+    let step2 = Rotation2::from_angle(Radians::new(angle)).unwrap();
     let (mut r, mut r2) = (Rotation3::IDENTITY, Rotation2::IDENTITY);
     let count = 20_000;
     for _ in 0..count {
@@ -310,7 +310,7 @@ fn translation_components_and_arithmetic_are_checked_in_both_dimensions() {
 
     let angle = Radians::new(core::f64::consts::FRAC_PI_4);
     let rigid3 = Isometry3::new(Rotation3::rz(angle).unwrap(), offset3);
-    let rigid2 = Isometry2::new(Rotation2::new(angle).unwrap(), offset2);
+    let rigid2 = Isometry2::new(Rotation2::from_angle(angle).unwrap(), offset2);
     assert_eq!(rigid3.inverse(), Err(NumericalError::OutOfRange));
     assert_eq!(rigid2.inverse(), Err(NumericalError::OutOfRange));
     assert_eq!(
@@ -465,4 +465,100 @@ fn spherical_angles_retain_offsets_near_both_poles() {
         assert_eq!(angles.polar_angle().value(), 0.0);
         assert!((angles.azimuth_angle().value() - expected).abs() <= 6e-14);
     }
+}
+
+#[test]
+fn checked_distances_share_context_and_numerical_contracts() {
+    use affn::qtty::{unit::Degree, Quantity};
+    use affn::spherical;
+
+    type Cartesian = cartesian::Position<Site, Frame, Meter, f32>;
+    type Planar = planar::Position<Site, Frame, Meter, f32>;
+    type Spherical = spherical::Position<Site, Frame, Meter, f32>;
+
+    let origin = Cartesian::new_with_params(1, 0.0, 0.0, 0.0);
+    let target = Cartesian::new_with_params(1, 3.0, 4.0, 0.0);
+    let (direction, distance) = line_of_sight_with_distance(&origin, &target).unwrap();
+    let distance: Quantity<Meter, f32> = distance;
+    assert_eq!(distance.value(), 5.0);
+    assert!((direction.x() - 0.6).abs() <= f32::EPSILON);
+    assert!((direction.y() - 0.8).abs() <= f32::EPSILON);
+
+    let wrong_center = Cartesian::new_with_params(2, 3.0, 4.0, 0.0);
+    assert!(matches!(
+        cartesian::line_of_sight(&origin, &wrong_center),
+        Err(PositionError::CenterMismatch(_))
+    ));
+    let invalid = Cartesian::new_with_params(1, f32::NAN, 0.0, 0.0);
+    assert!(matches!(
+        origin.try_distance_to(&invalid),
+        Err(PositionError::Numerical(NumericalError::NonFiniteInput))
+    ));
+    let left = Cartesian::new_with_params(1, -f32::MAX, 0.0, 0.0);
+    let right = Cartesian::new_with_params(1, f32::MAX, 0.0, 0.0);
+    assert!(matches!(
+        left.try_distance_to(&right),
+        Err(PositionError::Numerical(NumericalError::OutOfRange))
+    ));
+
+    let planar_origin = Planar::new_with_params(1, 0.0, 0.0);
+    let planar_target = Planar::new_with_params(1, 3.0, 4.0);
+    assert_eq!(
+        planar_origin.try_distance_to(&planar_target).unwrap(),
+        distance
+    );
+    assert!(matches!(
+        planar_origin.try_distance_to(&Planar::new_with_params(2, 0.0, 0.0)),
+        Err(PositionError::CenterMismatch(_))
+    ));
+    assert!(matches!(
+        planar_origin.try_distance_to(&Planar::new_with_params(1, f32::MAX, f32::MAX)),
+        Err(PositionError::Numerical(NumericalError::OutOfRange))
+    ));
+
+    let point_at_pole = |center, latitude, longitude| {
+        Spherical::from_canonical_with_params(
+            center,
+            Quantity::<Degree, f32>::new(latitude),
+            Quantity::new(longitude),
+            Quantity::new(1.0),
+        )
+        .unwrap()
+    };
+    let north = point_at_pole(1, 90.0, 41.0);
+    let south = point_at_pole(1, -90.0, 101.0);
+    assert_eq!(
+        north
+            .to_cartesian()
+            .unwrap()
+            .as_array()
+            .map(Quantity::value),
+        [0.0, 0.0, 1.0]
+    );
+    assert_eq!(north.try_distance_to(&south).unwrap().value(), 2.0);
+    assert!(matches!(
+        north.try_distance_to(&point_at_pole(2, 90.0, 41.0)),
+        Err(PositionError::CenterMismatch(_))
+    ));
+}
+
+#[test]
+fn direction_separation_resolves_small_angles_in_radians() {
+    use affn::qtty::{unit::Radian, Quantity};
+    use affn::spherical;
+
+    let theta = 1e-5_f32;
+    let x = cartesian::Direction::<Frame, f32>::new(1.0, 0.0, 0.0).unwrap();
+    let nearby = cartesian::Direction::new(theta.cos(), theta.sin(), 0.0).unwrap();
+    let cartesian_angle: Quantity<Radian, f32> = x.angular_separation(&nearby);
+    assert!((cartesian_angle.value() - theta).abs() <= 2.0 * f32::EPSILON * theta);
+    assert_eq!(x.angular_separation(&(-x)).value(), core::f32::consts::PI);
+
+    let equator =
+        spherical::Direction::<Frame, f32>::try_from_canonical(Quantity::zero(), Quantity::zero())
+            .unwrap();
+    let east =
+        spherical::Direction::try_from_canonical(Quantity::zero(), Quantity::new(90.0)).unwrap();
+    let spherical_angle: Quantity<Radian, f32> = equator.angular_separation(&east);
+    assert!((spherical_angle.value() - core::f32::consts::FRAC_PI_2).abs() <= f32::EPSILON);
 }

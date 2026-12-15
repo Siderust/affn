@@ -53,9 +53,8 @@
 //! Prefer `try_new(...)` in normal code so invalid distances, eccentricities,
 //! and orientation angles are rejected immediately.
 //!
-//! For compile-time constants, `new_unchecked(...)` constructors are available
-//! and skip validation. They are intended only for values whose invariants are
-//! already guaranteed by the caller.
+//! For compile-time `f64` data, use the checked `try_new_const` shape
+//! constructors and `ConicOrientation::from_canonical`.
 //!
 //! ## Example
 //!

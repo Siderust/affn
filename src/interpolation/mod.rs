@@ -8,10 +8,7 @@ pub mod cubic_hermite;
 pub mod error;
 pub mod traits;
 
-pub use abscissa::{AbscissaDelta, InterpolationAbscissa};
-pub use cubic_hermite::{
-    CubicHermiteTable, HermiteNode, HermiteTableEvaluation, ScalarCubicHermiteTable,
-    ScalarHermiteNode, ScalarHermiteTableEvaluation,
-};
+pub use abscissa::InterpolationAbscissa;
+pub use cubic_hermite::{CubicHermiteTable, HermiteNode, HermiteTableEvaluation};
 pub use error::InterpolationError;
 pub use traits::{HermiteBasis, HermiteInterpolable};

@@ -109,7 +109,9 @@ mod serde;
 pub use xyz::XYZ;
 
 pub use direction::Direction;
-pub use position::{CenterParamsMismatchError, ExactPositionDifferenceError, Position};
+pub use position::{
+    CenterParamsMismatchError, ExactPositionDifferenceError, Position, PositionError,
+};
 pub use vector::{Acceleration, Displacement, Force, Vector, Velocity};
 
 pub use line_of_sight::{line_of_sight, line_of_sight_with_distance};

@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn rotation_only() {
-        let rot = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let rot = Rotation2::from_angle(Radians::new(FRAC_PI_2)).unwrap();
         let iso = Isometry2::<Meter>::from_rotation(rot);
         let out = iso.apply_point([1.0, 0.0]).unwrap();
         assert!(approx_eq(out, [0.0, 1.0]));
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn compose_and_inverse() {
-        let rot = Rotation2::new(Radians::new(FRAC_PI_2)).unwrap();
+        let rot = Rotation2::from_angle(Radians::new(FRAC_PI_2)).unwrap();
         let trans = Translation2::<Meter>::new(1.0, 0.0).unwrap();
         let iso = Isometry2::new(rot, trans);
         let p = [1.0, 0.0];

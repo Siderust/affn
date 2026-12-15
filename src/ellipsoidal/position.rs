@@ -51,6 +51,7 @@
 use crate::centers::ReferenceCenter;
 use crate::ellipsoid::{Ellipsoid, HasEllipsoid};
 use crate::frames::ReferenceFrame;
+use qtty::convert::ScalarUnitConvert;
 use qtty::length::LengthUnit;
 use qtty::unit::{Degree, Meter, Radian};
 use qtty::{Quantity, Real, Transcendental};
@@ -344,7 +345,7 @@ where
 // Ellipsoid-aware conversions (trait-gated on HasEllipsoid)
 // =============================================================================
 
-impl<C, F, U, S: Transcendental> Position<C, F, U, S>
+impl<C, F, U, S: Transcendental + ScalarUnitConvert> Position<C, F, U, S>
 where
     C: ReferenceCenter,
     F: ReferenceFrame + HasEllipsoid,
@@ -401,10 +402,10 @@ where
 
         let lat_rad = self.lat.to::<Radian>();
         let lon_rad = self.lon.to::<Radian>();
-        let h: Quantity<Meter, S> = self.height.to::<Meter>();
-        if !h.is_finite() || (h.value() == S::ZERO && self.height.value() != S::ZERO) {
-            return Err(crate::NumericalError::OutOfRange.into());
-        }
+        let h = self
+            .height
+            .try_to::<Meter>()
+            .map_err(crate::NumericalError::from)?;
 
         let (sin_lat, cos_lat) = lat_rad.sin_cos();
         let (sin_lon, cos_lon) = lon_rad.sin_cos();
@@ -417,16 +418,21 @@ where
         let y_m = (n + h) * cos_lat * sin_lon;
         let z_m = (n * (S::ONE - e2) + h) * sin_lat;
 
-        let position = crate::cartesian::Position::<C, F, TargetU, S>::new_with_params(
-            self.center_params.clone(),
-            x_m.to::<TargetU>(),
-            y_m.to::<TargetU>(),
-            z_m.to::<TargetU>(),
-        );
-        if !position.is_finite() {
+        if ![x_m, y_m, z_m]
+            .iter()
+            .all(|coordinate| coordinate.is_finite())
+        {
             return Err(crate::NumericalError::OutOfRange.into());
         }
-        Ok(position)
+        Ok(crate::cartesian::Position::new_with_params(
+            self.center_params.clone(),
+            x_m.try_to::<TargetU>()
+                .map_err(crate::NumericalError::from)?,
+            y_m.try_to::<TargetU>()
+                .map_err(crate::NumericalError::from)?,
+            z_m.try_to::<TargetU>()
+                .map_err(crate::NumericalError::from)?,
+        ))
     }
 
     /// Constructs an ellipsoidal position from a Cartesian ECEF position using
@@ -485,12 +491,20 @@ where
         if !pos.is_finite() {
             return Err(crate::NumericalError::NonFiniteInput.into());
         }
-        let x = pos.x().to::<Meter>().value();
-        let y = pos.y().to::<Meter>().value();
-        let z = pos.z().to::<Meter>().value();
+        let to_meters = |coordinate: Quantity<SourceU, S>| {
+            coordinate
+                .try_to::<Meter>()
+                .map(Quantity::value)
+                .map_err(crate::NumericalError::from)
+        };
+        let [x, y, z] = [
+            to_meters(pos.x())?,
+            to_meters(pos.y())?,
+            to_meters(pos.z())?,
+        ];
         let p = x.hypot(y);
         let radius = p.hypot(z);
-        if !radius.is_finite() || (radius == S::ZERO && *pos.as_array() != [Quantity::zero(); 3]) {
+        if !radius.is_finite() {
             return Err(crate::NumericalError::OutOfRange.into());
         }
         if radius <= (a / b) * (a * e2) {
@@ -530,10 +544,12 @@ where
 
         let (sin_lat, cos_lat) = lat.sin_cos();
         let h = p * cos_lat + z * sin_lat - a * (S::ONE - e2 * sin_lat * sin_lat).sqrt();
-        let height = Quantity::<Meter, S>::new(h).to::<U>();
-        if !height.is_finite() || (height.value() == S::ZERO && h != S::ZERO) {
+        if !h.is_finite() {
             return Err(crate::NumericalError::OutOfRange.into());
         }
+        let height = Quantity::<Meter, S>::new(h)
+            .try_to::<U>()
+            .map_err(crate::NumericalError::from)?;
         let result = Self::new_with_params(
             pos.center_params().clone(),
             Quantity::<Radian, S>::new(lon_rad).to::<Degree>(),

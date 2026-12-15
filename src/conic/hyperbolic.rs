@@ -13,9 +13,7 @@ pub struct Hyperbolic;
 impl sealed::KindMarkerSealed for Hyperbolic {}
 
 impl KindMarker for Hyperbolic {
-    fn conic_kind() -> ConicKind {
-        ConicKind::Hyperbolic
-    }
+    const KIND: ConicKind = ConicKind::Hyperbolic;
 }
 
 impl NonParabolicKindMarker for Hyperbolic {}

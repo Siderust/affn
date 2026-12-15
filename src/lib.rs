@@ -227,7 +227,7 @@ pub use ops::{Isometry3, Rotation3, Translation3};
 // Re-export concrete Position/Direction types for standalone usage
 pub use cartesian::{
     Acceleration, CenterParamsMismatchError, Direction as CartesianDirection, Displacement,
-    ExactPositionDifferenceError, Force, Position, Vector, Velocity,
+    ExactPositionDifferenceError, Force, Position, PositionError, Vector, Velocity,
 };
 pub use conic::{
     ClassifiedPeriapsisParam, ClassifiedSemiMajorAxisParam, ConicKind, ConicOrientation,
@@ -272,8 +272,7 @@ pub mod prelude {
     #[cfg(feature = "alloc")]
     pub use crate::interpolation::{
         CubicHermiteTable, HermiteInterpolable, HermiteNode, HermiteTableEvaluation,
-        InterpolationAbscissa, InterpolationError, ScalarCubicHermiteTable, ScalarHermiteNode,
-        ScalarHermiteTableEvaluation,
+        InterpolationAbscissa, InterpolationError,
     };
     pub use crate::spherical::{Direction as SphericalDirection, Position as SphericalPosition};
 

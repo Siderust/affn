@@ -16,32 +16,6 @@ pub use direction::Direction;
 // Shared Helpers
 // =============================================================================
 
-/// Canonicalize an azimuthal angle to the range `[0°, 360°)`.
-#[inline]
-pub fn canonicalize_azimuth<S: Real>(angle: Quantity<Degree, S>) -> Quantity<Degree, S> {
-    angle.normalize()
-}
-
-/// Canonicalize a polar angle to the range `[-90°, +90°]`.
-///
-/// Out-of-range values are *folded* (reflected at the pole), not clamped.
-/// For example, `100° → 80°` and `-100° → -80°`.
-///
-/// This folds only the polar angle. When canonicalizing a complete spherical
-/// coordinate, use [`canonicalize_polar_azimuth`] so pole crossings also rotate
-/// the azimuth by 180°.
-#[inline]
-pub fn canonicalize_polar<S: Real>(angle: Quantity<Degree, S>) -> Quantity<Degree, S> {
-    let wrapped = angle.wrap_signed(); // (-180°, 180°]
-    if wrapped > Quantity::<Degree, S>::quarter_turn() {
-        Quantity::<Degree, S>::half_turn() - wrapped
-    } else if wrapped < (Quantity::zero() - Quantity::<Degree, S>::quarter_turn()) {
-        (Quantity::zero() - Quantity::<Degree, S>::half_turn()) - wrapped
-    } else {
-        wrapped
-    }
-}
-
 /// Canonicalize a spherical angle pair without changing the represented direction.
 ///
 /// - `polar` is folded into `[-90°, +90°]`.
@@ -50,12 +24,12 @@ pub fn canonicalize_polar<S: Real>(angle: Quantity<Degree, S>) -> Quantity<Degre
 ///   represents the same unit vector.
 #[inline]
 #[must_use]
-pub fn canonicalize_polar_azimuth<S: Real>(
+pub(crate) fn canonicalize_polar_azimuth<S: Real>(
     polar: Quantity<Degree, S>,
     azimuth: Quantity<Degree, S>,
 ) -> (Quantity<Degree, S>, Quantity<Degree, S>) {
     let wrapped = polar.wrap_signed();
-    let mut azimuth = canonicalize_azimuth(azimuth);
+    let mut azimuth = azimuth.normalize();
 
     let polar = if wrapped > Quantity::<Degree, S>::quarter_turn() {
         azimuth += Quantity::<Degree, S>::half_turn();
@@ -67,7 +41,22 @@ pub fn canonicalize_polar_azimuth<S: Real>(
         wrapped
     };
 
-    (polar, canonicalize_azimuth(azimuth))
+    (polar, azimuth.normalize())
+}
+
+/// Unit components in the canonical spherical convention. The latitude
+/// complement keeps the horizontal component exactly zero at either pole.
+fn unit_components<S: Transcendental>(
+    polar: Quantity<Degree, S>,
+    azimuth: Quantity<Degree, S>,
+) -> [S; 3] {
+    let horizontal = (Quantity::<Degree, S>::quarter_turn() - polar.abs()).sin();
+    let (sin_azimuth, cos_azimuth) = azimuth.to::<Radian>().sin_cos();
+    [
+        horizontal * cos_azimuth,
+        horizontal * sin_azimuth,
+        polar.sin(),
+    ]
 }
 
 /// Converts finite Cartesian components to cylindrical radius and spherical
@@ -89,7 +78,9 @@ pub(crate) fn xyz_to_spherical_angles<S: Transcendental>(
     let azimuth = if horizontal == S::ZERO {
         Quantity::zero()
     } else {
-        canonicalize_azimuth(Quantity::<Radian, S>::new(y.atan2(x)).to::<Degree>())
+        Quantity::<Radian, S>::new(y.atan2(x))
+            .to::<Degree>()
+            .normalize()
     };
     (
         horizontal,
@@ -108,7 +99,7 @@ pub(crate) fn angular_separation_impl<S: Transcendental>(
     azimuth1: Quantity<Degree, S>,
     polar2: Quantity<Degree, S>,
     azimuth2: Quantity<Degree, S>,
-) -> Quantity<Degree, S> {
+) -> Quantity<Radian, S> {
     let az1 = azimuth1.to::<Radian>();
     let po1 = polar1.to::<Radian>();
     let az2 = azimuth2.to::<Radian>();
@@ -118,6 +109,5 @@ pub(crate) fn angular_separation_impl<S: Transcendental>(
     let y = po2.cos() * (az2 - az1).sin();
     let z = (po1.sin() * po2.sin()) + (po1.cos() * po2.cos() * (az2 - az1).cos());
 
-    let angle_rad = x.hypot(y).atan2(z);
-    Quantity::<Radian, S>::new(angle_rad).to::<Degree>()
+    Quantity::new(x.hypot(y).atan2(z))
 }

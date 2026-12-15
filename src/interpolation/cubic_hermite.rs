@@ -6,7 +6,7 @@
 //! directly at every node. The piecewise polynomial is C1 in exact arithmetic
 //! and the table rejects queries outside its closed sample interval.
 //!
-//! Built-in values are `f64` (with a scalar abscissa), qtty quantities,
+//! Built-in values are `f32` and `f64` (with a matching scalar abscissa), qtty quantities,
 //! Cartesian free vectors and Cartesian positions with stateless centers.
 //! Frames, centers and units are fixed by the value type. A scalar abscissa
 //! is dimensionless, so derivatives have the value's unit. A quantity
@@ -15,7 +15,7 @@
 //! Use continuously varying Cartesian coordinates in a common reference
 //! context and provide derivatives with respect to the chosen abscissa.
 //!
-//! Arithmetic uses the supported real representations of these types.
+//! The value, derivative, abscissa and basis all use the same scalar.
 //! Identical values and zero derivatives are valid. Non-finite results caused
 //! by intermediate overflow (for example a chord outside the representable
 //! range), or by derivative arithmetic on a very narrow segment, are errors.
@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 
 use super::error::InterpolationError;
 use super::traits::{HermiteBasis, HermiteInterpolable};
-use super::{AbscissaDelta, InterpolationAbscissa};
+use super::InterpolationAbscissa;
 
 /// A Hermite table node.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +59,7 @@ where
 
 /// Piecewise cubic Hermite interpolation table for typed values.
 ///
-/// `A` may be a raw scalar parameter (`f64`) or a typed `qtty::Quantity` such
+/// `A` may be a raw scalar parameter (`f32` or `f64`) or a typed `qtty::Quantity` such
 /// as seconds or days. Use typed quantities for physical domains so derivatives
 /// carry the expected units.
 pub struct CubicHermiteTable<A, T>
@@ -179,15 +179,6 @@ where
     }
 }
 
-/// Scalar cubic Hermite table alias.
-pub type ScalarCubicHermiteTable = CubicHermiteTable<f64, f64>;
-
-/// Scalar Hermite table node alias.
-pub type ScalarHermiteNode = HermiteNode<f64, f64>;
-
-/// Scalar Hermite table evaluation alias.
-pub type ScalarHermiteTableEvaluation = HermiteTableEvaluation<f64, f64>;
-
 fn validate_len(len: usize) -> Result<(), InterpolationError> {
     if len == 0 {
         return Err(InterpolationError::EmptyTable);
@@ -212,7 +203,7 @@ fn validate_sorted<A: InterpolationAbscissa>(
                 core::cmp::Ordering::Less => return Err(InterpolationError::UnsortedAbscissa),
                 core::cmp::Ordering::Greater => {}
             }
-            if !abscissa.delta_since(previous).diagnostic_raw().is_finite() {
+            if !A::valid_width(abscissa.delta_since(previous)) {
                 return Err(InterpolationError::InvalidSegmentWidth);
             }
         }

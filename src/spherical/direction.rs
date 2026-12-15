@@ -217,9 +217,10 @@ impl<F: ReferenceFrame, S: Real> Direction<F, S> {
         )
     }
 
-    /// Calculates the angular separation between this direction and another
-    /// using the Vincenty formula (numerically stable).
-    pub fn angular_separation(&self, other: &Self) -> Angle<S>
+    /// Returns the unsigned great-circle angle in radians, in `[0, π]`.
+    ///
+    /// Uses the spherical Vincenty formula directly on the stored angles.
+    pub fn angular_separation(&self, other: &Self) -> Quantity<Radian, S>
     where
         S: Transcendental,
     {
@@ -338,21 +339,17 @@ impl<F: ReferenceFrame, S: Real> Direction<F, S> {
         Some(Quantity::<Radian, S>::new(east.atan2(north)).normalize())
     }
 
-    /// Converts to cartesian Direction.
+    /// Converts to a unit Cartesian direction in the same frame and scalar.
+    ///
+    /// The polar axis uses zero horizontal components at either pole.
     pub fn to_cartesian(&self) -> Result<crate::cartesian::Direction<F, S>, crate::NumericalError>
     where
         S: Transcendental,
     {
-        use qtty::unit::Radian;
-
-        let polar_rad = self.polar.to::<Radian>();
-        let azimuth_rad = self.azimuth.to::<Radian>();
-
-        let x = azimuth_rad.cos() * polar_rad.cos();
-        let y = azimuth_rad.sin() * polar_rad.cos();
-        let z = polar_rad.sin();
-
-        crate::cartesian::Direction::<F, S>::new(x, y, z)
+        crate::cartesian::Direction::<F, S>::from_array(super::unit_components(
+            self.polar,
+            self.azimuth,
+        ))
     }
 
     /// Constructs a spherical direction from a cartesian Direction.
@@ -827,17 +824,23 @@ mod tests {
 
     #[test]
     fn canonicalizes_azimuth_to_positive_range() {
-        use crate::spherical::canonicalize_azimuth;
-        assert!((canonicalize_azimuth(Degrees::new(-90.0)).value() - 270.0).abs() < EPS);
-        assert!((canonicalize_azimuth(Degrees::new(450.0)).value() - 90.0).abs() < EPS);
-        assert!(canonicalize_azimuth(Degrees::new(-720.0)).value().abs() < EPS);
+        assert!((Degrees::new(-90.0).normalize().value() - 270.0).abs() < EPS);
+        assert!((Degrees::new(450.0).normalize().value() - 90.0).abs() < EPS);
+        assert!(Degrees::new(-720.0).normalize().value().abs() < EPS);
     }
 
     #[test]
     fn folds_polar_to_valid_range() {
-        use crate::spherical::canonicalize_polar;
-        assert!((canonicalize_polar(Degrees::new(100.0)).value() - 80.0).abs() < EPS);
-        assert!((canonicalize_polar(Degrees::new(-100.0)).value() - (-80.0)).abs() < EPS);
+        use crate::spherical::canonicalize_polar_azimuth;
+        assert!((canonicalize_polar_azimuth(100.0 * DEG, 0.0 * DEG).0.value() - 80.0).abs() < EPS);
+        assert!(
+            (canonicalize_polar_azimuth(-100.0 * DEG, 0.0 * DEG)
+                .0
+                .value()
+                - (-80.0))
+                .abs()
+                < EPS
+        );
     }
 
     #[test]

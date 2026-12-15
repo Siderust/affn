@@ -7,7 +7,7 @@ use super::{sealed, ConicKind};
 /// Sealed trait implemented by all three kind markers.
 pub trait KindMarker: sealed::KindMarkerSealed + Copy + Clone + fmt::Debug {
     /// The `ConicKind` value associated with this marker.
-    fn conic_kind() -> ConicKind;
+    const KIND: ConicKind;
 }
 
 /// Sealed trait implemented by non-parabolic kind markers (`Elliptic`, `Hyperbolic`).

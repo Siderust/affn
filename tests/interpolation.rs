@@ -1,7 +1,5 @@
 use affn::cartesian::{Position, Velocity};
-use affn::interpolation::{
-    CubicHermiteTable, HermiteNode, InterpolationError, ScalarCubicHermiteTable, ScalarHermiteNode,
-};
+use affn::interpolation::{CubicHermiteTable, HermiteNode, InterpolationError};
 use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
 use qtty::unit::{Kilometer, Meter, Second};
 use qtty::{Per, Quantity};
@@ -48,7 +46,7 @@ fn expect_table_error(
 }
 
 fn expect_scalar_table_error(
-    result: Result<ScalarCubicHermiteTable, InterpolationError>,
+    result: Result<CubicHermiteTable<f64, f64>, InterpolationError>,
 ) -> InterpolationError {
     match result {
         Ok(_) => panic!("scalar table construction should fail"),
@@ -58,18 +56,18 @@ fn expect_scalar_table_error(
 
 #[test]
 fn scalar_cubic_polynomial_is_reproduced() {
-    let table = ScalarCubicHermiteTable::new(vec![
-        ScalarHermiteNode {
+    let table = CubicHermiteTable::<f64, f64>::new(vec![
+        HermiteNode {
             abscissa: -1.0,
             value: cubic(-1.0),
             derivative: cubic_derivative(-1.0),
         },
-        ScalarHermiteNode {
+        HermiteNode {
             abscissa: 0.5,
             value: cubic(0.5),
             derivative: cubic_derivative(0.5),
         },
-        ScalarHermiteNode {
+        HermiteNode {
             abscissa: 2.0,
             value: cubic(2.0),
             derivative: cubic_derivative(2.0),
@@ -86,13 +84,13 @@ fn scalar_cubic_polynomial_is_reproduced() {
 
 #[test]
 fn exact_node_evaluation_returns_node_value_and_derivative() {
-    let table = ScalarCubicHermiteTable::new(vec![
-        ScalarHermiteNode {
+    let table = CubicHermiteTable::<f64, f64>::new(vec![
+        HermiteNode {
             abscissa: 0.0,
             value: 10.0,
             derivative: -3.0,
         },
-        ScalarHermiteNode {
+        HermiteNode {
             abscissa: 2.0,
             value: 20.0,
             derivative: 4.0,
@@ -279,18 +277,18 @@ fn vector_dimensional_mul_and_div_quantity_work() {
 
 #[test]
 fn non_uniform_sample_spacing_works() {
-    let table = ScalarCubicHermiteTable::new(vec![
-        ScalarHermiteNode {
+    let table = CubicHermiteTable::<f64, f64>::new(vec![
+        HermiteNode {
             abscissa: 0.0,
             value: cubic(0.0),
             derivative: cubic_derivative(0.0),
         },
-        ScalarHermiteNode {
+        HermiteNode {
             abscissa: 0.25,
             value: cubic(0.25),
             derivative: cubic_derivative(0.25),
         },
-        ScalarHermiteNode {
+        HermiteNode {
             abscissa: 2.5,
             value: cubic(2.5),
             derivative: cubic_derivative(2.5),
@@ -305,13 +303,13 @@ fn non_uniform_sample_spacing_works() {
 
 #[test]
 fn out_of_range_queries_return_error() {
-    let table = ScalarCubicHermiteTable::new(vec![
-        ScalarHermiteNode {
+    let table = CubicHermiteTable::<f64, f64>::new(vec![
+        HermiteNode {
             abscissa: 0.0,
             value: 0.0,
             derivative: 1.0,
         },
-        ScalarHermiteNode {
+        HermiteNode {
             abscissa: 1.0,
             value: 1.0,
             derivative: 1.0,
@@ -332,13 +330,13 @@ fn out_of_range_queries_return_error() {
 #[test]
 fn duplicate_abscissae_are_rejected() {
     assert_eq!(
-        expect_scalar_table_error(ScalarCubicHermiteTable::new(vec![
-            ScalarHermiteNode {
+        expect_scalar_table_error(CubicHermiteTable::<f64, f64>::new(vec![
+            HermiteNode {
                 abscissa: 0.0,
                 value: 0.0,
                 derivative: 0.0,
             },
-            ScalarHermiteNode {
+            HermiteNode {
                 abscissa: 0.0,
                 value: 1.0,
                 derivative: 1.0,
@@ -351,13 +349,13 @@ fn duplicate_abscissae_are_rejected() {
 #[test]
 fn unsorted_abscissae_are_rejected() {
     assert_eq!(
-        expect_scalar_table_error(ScalarCubicHermiteTable::new(vec![
-            ScalarHermiteNode {
+        expect_scalar_table_error(CubicHermiteTable::<f64, f64>::new(vec![
+            HermiteNode {
                 abscissa: 1.0,
                 value: 1.0,
                 derivative: 1.0,
             },
-            ScalarHermiteNode {
+            HermiteNode {
                 abscissa: 0.0,
                 value: 0.0,
                 derivative: 0.0,
@@ -396,24 +394,57 @@ fn signed_zero_denotes_one_abscissa_for_scalar_and_quantity_tables() {
 
 #[test]
 fn interpolation_reports_width_and_output_overflow() {
-    let node = |abscissa, value| ScalarHermiteNode {
+    let node = |abscissa, value| HermiteNode {
         abscissa,
         value,
         derivative: 0.0,
     };
     assert_eq!(
-        expect_scalar_table_error(ScalarCubicHermiteTable::new(vec![
+        expect_scalar_table_error(CubicHermiteTable::<f64, f64>::new(vec![
             node(-f64::MAX, 0.0),
             node(f64::MAX, 1.0),
         ])),
         InterpolationError::InvalidSegmentWidth
     );
 
-    let table =
-        ScalarCubicHermiteTable::new(vec![node(0.0, -f64::MAX), node(1.0, f64::MAX)]).unwrap();
+    let table = CubicHermiteTable::<f64, f64>::new(vec![node(0.0, -f64::MAX), node(1.0, f64::MAX)])
+        .unwrap();
     assert_eq!(table.evaluate(0.0).unwrap().value, -f64::MAX);
     assert_eq!(
         table.evaluate(0.5).unwrap_err(),
         InterpolationError::Numerical(affn::NumericalError::OutOfRange)
     );
+}
+
+#[test]
+fn f32_hermite_preserves_units_and_reproduces_cubic_motion() {
+    type Point = Position<TestCenter, TestFrame, Meter, f32>;
+    type Speed = Velocity<TestFrame, Per<Meter, Second>, f32>;
+
+    // x(t) = t³ m, y(t) = 2 m, z(t) = 0 m.
+    let first = HermiteNode {
+        abscissa: Quantity::<Second, f32>::zero(),
+        value: Point::new(0.0, 2.0, 0.0),
+        derivative: Speed::new(0.0, 0.0, 0.0),
+    };
+    let last = HermiteNode {
+        abscissa: Quantity::new(2.0),
+        value: Point::new(8.0, 2.0, 0.0),
+        derivative: Speed::new(12.0, 0.0, 0.0),
+    };
+    let table = CubicHermiteTable::new(vec![first, last.clone()]).unwrap();
+    let middle = table.evaluate(Quantity::new(1.0)).unwrap();
+    let value: Point = middle.value;
+    let derivative: Speed = middle.derivative;
+    assert_eq!(value.x().value(), 1.0);
+    assert_eq!(value.y().value(), 2.0);
+    assert_eq!(derivative.x().value(), 3.0);
+    assert_eq!(
+        table.evaluate(last.abscissa).unwrap().value.x(),
+        last.value.x()
+    );
+    assert!(matches!(
+        table.evaluate(Quantity::new(2.01)),
+        Err(InterpolationError::OutOfRange { .. })
+    ));
 }
