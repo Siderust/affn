@@ -1,3 +1,5 @@
+#![cfg(feature = "alloc")]
+
 use affn::cartesian::{Position, Velocity};
 use affn::interpolation::{CubicHermiteTable, HermiteNode, InterpolationError};
 use affn::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};

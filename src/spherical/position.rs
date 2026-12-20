@@ -368,6 +368,7 @@ impl_quantity_fmt_triplet! {
 mod tests {
     use super::*;
     use qtty::angular::Degrees;
+    use std::string::ToString;
     // Import the derives and traits
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     use core::f64::consts::SQRT_2;

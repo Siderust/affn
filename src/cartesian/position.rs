@@ -722,6 +722,7 @@ impl_quantity_fmt_triplet! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::string::ToString;
     // Import the derives
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
 
@@ -989,8 +990,8 @@ mod tests {
         assert!(msg.contains("test_op"));
         assert!(msg.contains("center parameter mismatch"));
 
-        // Verify it implements std::error::Error
-        let _: &dyn std::error::Error = &err;
+        // Verify it implements core::error::Error
+        let _: &dyn core::error::Error = &err;
     }
 
     #[test]

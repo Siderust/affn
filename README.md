@@ -60,14 +60,16 @@ cargo add affn --no-default-features
 cargo add affn --features scalar-rational
 ```
 
-The optional `serde` feature implies `alloc`.
+The [embedded geometry example](examples/19_embedded_geometry/README.md)
+lists the tested feature and target combinations and shows how to build, link,
+and run an isolated consumer on Cortex-M and RISC-V.
 
 ## Scope
 
 `affn` is split into a domain-agnostic kernel and an optional astronomical catalogue:
 
 - **Kernel (always available, domain-agnostic).** The `algebra`, `cartesian`, `spherical`, `ellipsoidal`, `conic`, `planar`, `ops`, `frames`, `centers`, and `ellipsoid` modules form the geometry core. They define the affine machinery, typed coordinate containers, conic shapes, and the `ReferenceFrame` / `ReferenceCenter` traits, without committing to any particular application domain.
-- **Astronomical catalogue (`astro` feature, opt-in).** The `frames::astro` module ships ready-made marker frames such as `ICRS`, `ICRF`, `EME2000`, `GCRS`, `CIRS`, `Galactic`, `EclipticMeanJ2000`, `Horizontal`, `ECEF`, `ITRF`, and the planetary body-fixed frames. These are convenience definitions layered on top of the kernel.
+- **Astronomical catalogue (`astro` feature, opt-in).** The `frames` module exports ready-made marker frames such as `ICRS`, `ICRF`, `EME2000`, `GCRS`, `CIRS`, `Galactic`, `EclipticMeanJ2000`, `Horizontal`, `ECEF`, `ITRF`, and the planetary body-fixed frames. These are convenience definitions layered on top of the kernel.
 - **Lean default.** The default build contains only the domain-agnostic geometry kernel. Enable `astro` when you want the astronomy/geodesy marker catalogue; otherwise define your own frames using the derive macros.
 - **Why ship them in-crate?** Rust's orphan rules require the derive-generated inherent impls (e.g. `Direction::<ICRS>::new(ra, dec)`, frame-specific spherical constructors via `#[frame(inherent)]`) to live in the same crate as the types they extend (`Direction`, `Position`, …). Splitting the astro frames into a separate downstream crate would lose these ergonomic constructors, so they live behind a feature flag inside `affn` instead.
 
@@ -499,6 +501,7 @@ Run the included examples:
 - `cargo run --example 16_spherical_reference_surface`
 - `cargo run --example 17_quaternion_slerp`
 - `cargo run --example 18_geodesic_polygons`
+- [19_embedded_geometry](examples/19_embedded_geometry/README.md) runs typed geometry in an isolated host or bare-metal consumer.
 
 Examples 06–12 cover scalar capabilities, exact arithmetic and reference
 transforms. Enable `scalar-rational` for example 08.

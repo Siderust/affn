@@ -39,6 +39,7 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --check
+      - run: cargo fmt --check --manifest-path examples/19_embedded_geometry/Cargo.toml
 
   clippy:
     name: Clippy
@@ -58,6 +59,41 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --all-targets --all-features
       - run: cargo test --doc --all-features
+      - run: cargo test --locked --no-default-features --all-targets
+      - run: cargo test --locked --no-default-features --features alloc,serde,astro,scalar-rational --all-targets
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
+
+  embedded:
+    name: Embedded geometry (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: host
+          - target: thumbv7em-none-eabihf
+            qemu-package: qemu-system-arm
+          - target: riscv32imac-unknown-none-elf
+            qemu-package: qemu-system-misc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: Install target and emulator
+        if: matrix.target != 'host'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          QEMU_PACKAGE: ${{ matrix.qemu-package }}
+        run: |
+          rustup target add --toolchain 1.99.0 "$RUST_TARGET"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "$QEMU_PACKAGE"
+      - name: Verify the isolated consumer
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: examples/19_embedded_geometry/check.sh "$RUST_TARGET"
 
   coverage:
     name: Test & Coverage
