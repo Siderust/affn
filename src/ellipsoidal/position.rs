@@ -88,8 +88,7 @@ impl core::fmt::Display for GeodeticConvergenceError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for GeodeticConvergenceError {}
+impl core::error::Error for GeodeticConvergenceError {}
 
 /// Failure to convert between Cartesian and geodetic coordinates.
 #[derive(Debug, Clone, PartialEq)]
@@ -647,6 +646,7 @@ impl_quantity_fmt_triplet! {
 mod tests {
     use super::*;
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
+    use std::string::ToString;
 
     #[allow(unused_imports)]
     use qtty::angular::{Degrees, Radians};

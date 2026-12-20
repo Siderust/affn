@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "affn-embedded-smoke"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["std"]
+std = ["alloc", "affn/std"]
+alloc = ["affn/alloc", "dep:linked_list_allocator"]
+serde = ["alloc", "affn/serde", "dep:serde_json"]
+astro = ["affn/astro"]
+scalar-rational = ["affn/scalar-rational", "dep:num-rational"]
+
+[dependencies]
+affn = { path = "../..", default-features = false }
+num-rational = { version = "0.4", default-features = false, optional = true }
+serde_json = { version = "1.0", default-features = false, features = ["alloc"], optional = true }
+
+[target.'cfg(target_os = "none")'.dependencies]
+linked_list_allocator = { version = "0.10", optional = true }
+semihosting = { version = "0.1", features = ["stdio"] }
+
+[target.thumbv7em-none-eabihf.dependencies]
+cortex-m-rt = "0.7"
+
+[target.riscv32imac-unknown-none-elf.dependencies]
+riscv-rt = { version = "0.18", features = ["single-hart"] }

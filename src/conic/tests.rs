@@ -346,7 +346,7 @@ fn error_display_invalid_orientation() {
 
 #[test]
 fn error_is_std_error() {
-    let e: &dyn std::error::Error = &ConicValidationError::InvalidEccentricity;
+    let e: &dyn core::error::Error = &ConicValidationError::InvalidEccentricity;
     assert!(e.source().is_none());
 }
 

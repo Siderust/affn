@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn test_direction_display() {
         let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
-        let text = alloc::format!("{dir}");
+        let text = format!("{dir}");
         assert!(text.contains("Frame: TestFrame"));
         assert!(text.contains("X: 1"));
 

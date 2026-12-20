@@ -4,6 +4,8 @@
 //! hemisphere solid angles (`2π`), and explicit geometric constructions. They
 //! are not taken from the implementation under test.
 
+#![cfg(feature = "alloc")]
+
 use affn::cartesian::Direction;
 use affn::ops::Rotation3;
 use affn::qtty::{unit::Meter, Quantity, Transcendental};

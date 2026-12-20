@@ -360,6 +360,7 @@ mod tests {
     use super::*;
     use qtty::unit::Meter;
     use qtty::{Quantity, M};
+    use std::string::ToString;
 
     #[test]
     fn test_xyz_basic_ops() {

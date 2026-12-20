@@ -1,0 +1,5 @@
+/* QEMU AN386 SSRAM1 (code) and SSRAM2/3 (data and stack). */
+MEMORY {
+    FLASH : ORIGIN = 0x00000000, LENGTH = 4M
+    RAM   : ORIGIN = 0x20000000, LENGTH = 4M
+}

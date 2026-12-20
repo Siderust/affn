@@ -401,6 +401,7 @@ impl_quantity_fmt_triplet! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::string::ToString;
     // Import the derives and traits
     use crate::{DeriveReferenceCenter as ReferenceCenter, DeriveReferenceFrame as ReferenceFrame};
     #[allow(unused_imports)]

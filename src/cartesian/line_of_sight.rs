@@ -190,8 +190,6 @@ mod tests {
     #[test]
     fn test_direction_scale_to_displacement() {
         use qtty::Quantity;
-        #[cfg(not(feature = "std"))]
-        use qtty::Real;
         let dir = Direction::<TestFrame>::new(1.0, 0.0, 0.0).unwrap();
         let disp: Displacement<TestFrame, Meter> = dir * Quantity::new(3.0);
 
