@@ -62,11 +62,15 @@
 //! [`RegionRelation`] distinguishes disjoint closed sets, contact, and
 //! intersecting open interiors. Each open intersection has a cell adjacent
 //! to a boundary subarc in the combined arrangement. Checking both sides of
-//! those subarcs also detects full containment. A spherical cap intersects
-//! when its center belongs to the region or it reaches a point on the
-//! boundary. Region and cap operands must share the same radius and runtime
-//! center parameters, and their frame, center type, unit, and scalar must
-//! match at compile time.
+//! those subarcs also detects full containment. Conclusive evidence of an
+//! interior overlap resolves the relation even when another subarc or
+//! component pair is numerically indeterminate. If the relation remains
+//! indeterminate, the query returns a numerical error.
+//!
+//! A spherical cap intersects when its center belongs to the region or it
+//! reaches a point on the boundary. Region and cap operands must share the
+//! same radius and runtime center parameters, and their frame, center type,
+//! unit, and scalar must match at compile time.
 //!
 //! ## Holes and components
 //!

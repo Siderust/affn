@@ -233,17 +233,22 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
         other: &[GeodesicPolygon<C, F, U, S>],
     ) -> Result<RegionRelation, GeodesicRegionError> {
         let mut relation = RegionRelation::Disjoint;
+        let mut unresolved_pair = None;
         // A finite collection of geodesic edges has empty interior, so an
         // open overlap between the unions must include a component-pair overlap.
         for first in &self.components {
             for second in other {
-                match first.relation_to_polygon(second)? {
-                    RegionRelation::Overlapping => return Ok(RegionRelation::Overlapping),
-                    RegionRelation::Touching => relation = RegionRelation::Touching,
-                    RegionRelation::Disjoint => {}
+                match first.relation_to_polygon(second) {
+                    Ok(RegionRelation::Overlapping) => return Ok(RegionRelation::Overlapping),
+                    Ok(RegionRelation::Touching) => relation = RegionRelation::Touching,
+                    Ok(RegionRelation::Disjoint) => {}
+                    Err(error @ GeodesicRegionError::Numerical(_)) => {
+                        unresolved_pair.get_or_insert(error);
+                    }
+                    Err(error) => return Err(error),
                 }
             }
         }
-        Ok(relation)
+        unresolved_pair.map_or(Ok(relation), Err)
     }
 }

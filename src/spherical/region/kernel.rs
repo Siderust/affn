@@ -556,12 +556,19 @@ pub(super) fn regions_overlap<S: Transcendental>(
     second: &[RingSide<'_, S>],
 ) -> Result<bool, GeodesicRegionError> {
     let found = visit_subarcs(&[first, second], |arc, midpoint, tol| {
-        let first = adjacent_region_membership(first, arc, midpoint, tol)?;
-        if first[0] || first[1] {
-            let second = adjacent_region_membership(second, arc, midpoint, tol)?;
-            if (first[0] && second[0]) || (first[1] && second[1]) {
-                return Ok(ControlFlow::Break(()));
-            }
+        let first = adjacent_region_membership(first, arc, midpoint, tol);
+        if matches!(first, Ok([false, false])) {
+            return Ok(ControlFlow::Continue(()));
+        }
+        let second = adjacent_region_membership(second, arc, midpoint, tol);
+        // Either region can rule out both cells on its own.
+        if matches!(second, Ok([false, false])) {
+            return Ok(ControlFlow::Continue(()));
+        }
+        let [first_left, first_right] = first?;
+        let [second_left, second_right] = second?;
+        if (first_left && second_left) || (first_right && second_right) {
+            return Ok(ControlFlow::Break(()));
         }
         Ok(ControlFlow::Continue(()))
     })?;
@@ -623,6 +630,8 @@ fn visit_subarcs<S: Transcendental>(
     let arcs = components
         .iter()
         .flat_map(|rings| rings.iter().flat_map(|ring| edges(ring.vertices)));
+    // A caller can terminate once a subarc proves the requested relation.
+    let mut unresolved_subarc = None;
     for (a, b) in arcs.clone() {
         let normal = BoundaryArc::try_new(a, b)?.normal;
         let mut cuts = alloc::vec![a, b];
@@ -655,12 +664,17 @@ fn visit_subarcs<S: Transcendental>(
                 b: pair[1],
                 normal,
             };
-            if visit(arc, midpoint, tol)?.is_break() {
-                return Ok(ControlFlow::Break(()));
+            match visit(arc, midpoint, tol) {
+                Ok(ControlFlow::Break(())) => return Ok(ControlFlow::Break(())),
+                Ok(ControlFlow::Continue(())) => {}
+                Err(error @ GeodesicRegionError::Numerical(_)) => {
+                    unresolved_subarc.get_or_insert(error);
+                }
+                Err(error) => return Err(error),
             }
         }
     }
-    Ok(ControlFlow::Continue(()))
+    unresolved_subarc.map_or(Ok(ControlFlow::Continue(())), Err)
 }
 
 #[cfg(test)]

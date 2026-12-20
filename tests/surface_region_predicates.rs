@@ -7,14 +7,14 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use affn::qtty::{
     unit::{Kilometer, Meter, Radian},
-    Quantity,
+    Quantity, Transcendental,
 };
 use affn::spherical::region::{
     GeodesicMultiPolygon, GeodesicPolygon, GeodesicRegionError, GeodesicRing, InteriorSelection,
     PointClassification, RegionRelation, SphericalCap,
 };
 use affn::spherical::Sphere;
-use affn::{DeriveReferenceFrame, NumericalError, Position, ReferenceCenter};
+use affn::{DeriveReferenceFrame, NumericalError, Position, ReferenceCenter, Rotation3};
 
 #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
 struct Axes;
@@ -493,4 +493,161 @@ fn distance_reports_length_overflow_and_underflow() {
         polygon(tilted).distance_to_boundary(&near_edge),
         Err(GeodesicRegionError::Numerical(NumericalError::OutOfRange))
     ));
+}
+
+fn chart_polygon<S: Transcendental>(
+    vertices: [[f64; 2]; 4],
+) -> GeodesicPolygon<(), Axes, Meter, S> {
+    let surface = Sphere::try_new((), Quantity::new(S::ONE)).unwrap();
+    // In the x = 1 gnomonic chart, straight segments map to minor arcs.
+    let vertices = vertices.map(|[y, z]| {
+        surface
+            .project_radially(&Position::new(S::ONE, S::from_f64(y), S::from_f64(z)))
+            .unwrap()
+    });
+    let outer = GeodesicRing::try_new(&surface, vertices, InteriorSelection::Oriented).unwrap();
+    GeodesicPolygon::try_new(outer, []).unwrap()
+}
+
+fn check_nearly_parallel_overlap<S: Transcendental>(epsilon: f64) {
+    let a = chart_polygon::<S>([[-0.5, 0.0], [0.125, 0.0], [0.125, 0.5], [-0.5, 0.5]]);
+    let b = chart_polygon::<S>([
+        [-0.625, -48.0 * epsilon],
+        [0.0625, -32.0 * epsilon],
+        [0.0625, 0.25],
+        [-0.625, 0.25],
+    ]);
+    // The lower edges have a separation of a few angular allowances, but
+    // (y = 0, z = 1/8) is well inside both convex quadrilaterals.
+    let witness = a
+        .sphere()
+        .project_radially(&Position::new(S::ONE, S::ZERO, S::from_f64(0.125)))
+        .unwrap();
+    for polygon in [&a, &b] {
+        assert_eq!(
+            polygon.classify(&witness).unwrap(),
+            PointClassification::Interior
+        );
+    }
+    assert_eq!(
+        a.relation_to_polygon(&b).unwrap(),
+        RegionRelation::Overlapping
+    );
+    assert_eq!(
+        b.relation_to_polygon(&a).unwrap(),
+        RegionRelation::Overlapping
+    );
+}
+
+#[test]
+fn nearly_parallel_overlap_is_symmetric_in_f32() {
+    check_nearly_parallel_overlap::<f32>(f64::from(f32::EPSILON));
+}
+
+#[test]
+fn nearly_parallel_overlap_is_symmetric_in_f64() {
+    check_nearly_parallel_overlap::<f64>(f64::EPSILON);
+}
+
+#[test]
+fn component_order_preserves_overlap_and_unresolved_relations() {
+    let a = chart_polygon::<f64>([[-0.5, 0.0], [0.125, 0.0], [0.125, 0.5], [-0.5, 0.5]]);
+    // The upper edge of the query approaches the lower edge of a within
+    // the angular allowance. The nearby subarcs leave the relation unresolved.
+    let query = chart_polygon::<f64>([
+        [-0.625, -0.5],
+        [0.0625, -0.5],
+        [0.0625, -f64::EPSILON],
+        [-0.625, -42.0 * f64::EPSILON],
+    ]);
+    for (first, second) in [(&a, &query), (&query, &a)] {
+        assert!(matches!(
+            first.relation_to_polygon(second),
+            Err(GeodesicRegionError::Numerical(NumericalError::OutOfRange))
+        ));
+    }
+    let query_union = GeodesicMultiPolygon::try_new([query.clone()]).unwrap();
+    let unresolved = GeodesicMultiPolygon::try_new([a.clone()]).unwrap();
+    assert!(matches!(
+        unresolved.relation_to_multipolygon(&query_union),
+        Err(GeodesicRegionError::Numerical(NumericalError::OutOfRange))
+    ));
+
+    // Sharing part of the lower edge does not resolve a possible interior overlap.
+    let touching = chart_polygon::<f64>([[-0.25, -0.75], [0.0, -0.75], [0.0, -0.5], [-0.25, -0.5]]);
+    assert_eq!(
+        touching.relation_to_polygon(&query).unwrap(),
+        RegionRelation::Touching
+    );
+    for components in [[a.clone(), touching.clone()], [touching, a.clone()]] {
+        let union = GeodesicMultiPolygon::try_new(components).unwrap();
+        assert!(matches!(
+            union.relation_to_polygon(&query),
+            Err(GeodesicRegionError::Numerical(NumericalError::OutOfRange))
+        ));
+    }
+
+    // The other component has positive clearance inside the query.
+    let contained =
+        chart_polygon::<f64>([[-0.25, -0.375], [0.0, -0.375], [0.0, -0.25], [-0.25, -0.25]]);
+    for components in [[a.clone(), contained.clone()], [contained, a]] {
+        let union = GeodesicMultiPolygon::try_new(components).unwrap();
+        assert_eq!(
+            union.relation_to_polygon(&query).unwrap(),
+            RegionRelation::Overlapping
+        );
+        assert_eq!(
+            query.relation_to_multipolygon(&union).unwrap(),
+            RegionRelation::Overlapping
+        );
+        assert_eq!(
+            union.relation_to_multipolygon(&query_union).unwrap(),
+            RegionRelation::Overlapping
+        );
+        assert_eq!(
+            query_union.relation_to_multipolygon(&union).unwrap(),
+            RegionRelation::Overlapping
+        );
+    }
+}
+
+#[test]
+fn complementary_regions_with_a_nearly_antipodal_edge_cover_the_rotated_sphere() {
+    let surface = sphere(1.0);
+    let vertices = [X, [-1.0, 1e-4, 0.0], Z];
+    for (axis, angle) in [([1.0, 2.0, 3.0], 0.7), ([-3.0, 1.0, 2.0], -1.1)] {
+        let rotation = Rotation3::from_axis_angle(axis, Quantity::new(angle)).unwrap();
+        let project_rotated = |xyz| project(&surface, rotation.apply_array(xyz));
+        let make = |selection| {
+            polygon(
+                GeodesicRing::try_new(&surface, vertices.map(project_rotated), selection).unwrap(),
+            )
+        };
+        let a = make(InteriorSelection::Oriented);
+        let b = make(InteriorSelection::Complement);
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            assert_eq!(
+                first.relation_to_polygon(second).unwrap(),
+                RegionRelation::Touching
+            );
+        }
+        let north = project_rotated([0.0, 1.0, 1.0]);
+        let south = project_rotated([0.0, 1.0, -1.0]);
+        assert_eq!(a.classify(&north).unwrap(), PointClassification::Interior);
+        assert_eq!(b.classify(&south).unwrap(), PointClassification::Interior);
+
+        for components in [[a.clone(), b.clone()], [b, a]] {
+            let union = GeodesicMultiPolygon::try_new(components).unwrap();
+            for point in [north, south, project_rotated(X)] {
+                assert_eq!(
+                    union.classify(&point).unwrap(),
+                    PointClassification::Interior
+                );
+                assert!(matches!(
+                    union.distance_to_boundary(&point),
+                    Err(GeodesicRegionError::EmptyBoundary)
+                ));
+            }
+        }
+    }
 }
