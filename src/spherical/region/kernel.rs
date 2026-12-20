@@ -21,6 +21,8 @@
 //! - [O'Rourke, *Computational Geometry in C*](https://doi.org/10.1017/CBO9780511804120),
 //!   point-in-polygon by crossing parity.
 
+use super::error::GeodesicRegionError;
+use crate::NumericalError;
 use qtty::{Real, Transcendental};
 
 use crate::components::{cross, dot};
@@ -67,12 +69,10 @@ fn nearly_equal<S: Real>(a: [S; 3], b: [S; 3], tol: S) -> bool {
     norm(sub(a, b)) <= tol
 }
 
-/// Rejects edges whose endpoints are antipodal within tolerance (`a·b ≤ -1 + tol`).
+/// Antipodal chord length approximates the angular supplement at scalar precision.
 #[inline]
 pub(crate) fn is_antipodal_pair<S: Real>(a: [S; 3], b: [S; 3], tol: S) -> bool {
-    // Compare the supplement of the angle: |π − θ| ≲ tol ⇔ a·b ≤ −cos(tol) ≈ −1 + tol²/2.
-    // Using `−1 + tol` matches the documented angular allowance for small `tol`.
-    dot(a, b) <= S::from_f64(-1.0) + tol
+    norm(add(a, b)) <= tol
 }
 
 /// True when the minor arc `(a, b)` is shorter than π by more than `tol`.
@@ -151,103 +151,88 @@ fn net_turn<S: Transcendental>(vertices: &[[S; 3]]) -> S {
 
 /// A point in the open left-hand region of a validated simple ring.
 ///
-/// Constructed by stepping from the midpoint of the first usable edge along the
-/// left-pointing plane normal `normalize(a × b)`. Multiple step sizes are tried
-/// so thin belts still receive a witness off the boundary band.
+/// Constructed by stepping from an edge midpoint along the left-pointing plane
+/// normal, with the offset bounded by clearance to the remaining edges.
 pub(crate) fn left_interior_witness<S: Transcendental>(vertices: &[[S; 3]]) -> Option<[S; 3]> {
-    side_interior_witness(vertices, true)
-}
-
-/// A point in the open right-hand region (complement of the left-hand side).
-pub(crate) fn right_interior_witness<S: Transcendental>(vertices: &[[S; 3]]) -> Option<[S; 3]> {
-    side_interior_witness(vertices, false)
-}
-
-fn side_interior_witness<S: Transcendental>(vertices: &[[S; 3]], left: bool) -> Option<[S; 3]> {
     let tol = angular_tolerance::<S>();
     let n = vertices.len();
-    let scales = [
-        S::from_f64(1.0e-3),
-        S::from_f64(1.0e-2),
-        S::from_f64(1.0e-4),
-        S::from_f64(5.0e-2),
-        S::from_f64(1.0e-5),
-        S::from_f64(1.0e-1),
-    ];
     for i in 0..n {
         let a = vertices[i];
         let b = vertices[(i + 1) % n];
-        let normal = match try_normalize(cross(a, b)) {
-            Some(normal) => normal,
-            None => continue,
-        };
-        let step = if left {
-            normal
-        } else {
-            scale(normal, negate(S::ONE))
-        };
-        let mid = match try_normalize(add(a, b)) {
-            Some(mid) => mid,
-            None => continue,
-        };
-        for &scale_factor in &scales {
-            let candidate = match try_normalize(add(mid, scale(step, scale_factor))) {
-                Some(candidate) => candidate,
-                None => continue,
-            };
-            if distance_to_ring(candidate, vertices) > tol {
-                return Some(candidate);
+        let normal = try_normalize(cross(a, b))?;
+        let mid = try_normalize(add(a, b))?;
+        // Stay inside the open ball around the midpoint that meets no other edge.
+        let mut clearance = endpoint_distance(a, b, mid);
+        for j in 0..n {
+            if j != i {
+                clearance = clearance.min(distance_to_arc(vertices[j], vertices[(j + 1) % n], mid));
             }
+        }
+        let angle = (clearance * S::from_f64(0.5)).min(S::from_f64(0.1));
+        let candidate = try_normalize(add(scale(mid, angle.cos()), scale(normal, angle.sin())))?;
+        if angle > tol && distance_to_ring(candidate, vertices) > tol {
+            return Some(candidate);
         }
     }
     None
 }
 
-/// Membership of `q` in the open left-hand region via crossing parity from `witness`.
-///
-/// Counts proper intersections of a geodesic chain from `witness` to `q` with the
-/// ring edges. Even parity ⇒ same region as the witness (left); odd ⇒ right.
-/// Antipodal `witness`/`q` pairs are routed through an auxiliary helper point.
+fn unresolved() -> GeodesicRegionError {
+    NumericalError::OutOfRange.into()
+}
+
 pub(crate) fn point_in_left_region<S: Transcendental>(
     q: [S; 3],
     vertices: &[[S; 3]],
     witness: [S; 3],
-) -> bool {
+) -> Result<bool, GeodesicRegionError> {
     let tol = angular_tolerance::<S>();
     if nearly_equal(q, witness, tol) {
-        return true;
+        return Ok(true);
     }
-    let crossings = if is_antipodal_pair(witness, q, tol) {
-        let helper = antipodal_route_helper(witness, q, vertices, tol);
-        geodesic_edge_crossings(witness, helper, vertices, tol)
-            + geodesic_edge_crossings(helper, q, vertices, tol)
+    let count = if is_antipodal_pair(witness, q, tol) {
+        let helper = antipodal_route_helper(witness, q, vertices, tol).ok_or_else(unresolved)?;
+        geodesic_edge_crossings(witness, helper, vertices, tol)?
+            + geodesic_edge_crossings(helper, q, vertices, tol)?
     } else {
-        geodesic_edge_crossings(witness, q, vertices, tol)
+        geodesic_edge_crossings(witness, q, vertices, tol)?
     };
-    crossings % 2 == 0
+    Ok(count % 2 == 0)
 }
 
-fn antipodal_route_helper<S: Real>(
+fn antipodal_route_helper<S: Transcendental>(
     from: [S; 3],
     to: [S; 3],
     vertices: &[[S; 3]],
     tol: S,
-) -> [S; 3] {
-    // Prefer a coordinate axis far from both endpoints, else a ring vertex offset.
+) -> Option<[S; 3]> {
     for axis in [
         [S::ONE, S::ZERO, S::ZERO],
         [S::ZERO, S::ONE, S::ZERO],
         [S::ZERO, S::ZERO, S::ONE],
     ] {
-        if !nearly_equal(axis, from, tol)
-            && !nearly_equal(axis, to, tol)
-            && !nearly_equal(scale(axis, negate(S::ONE)), from, tol)
-            && !nearly_equal(scale(axis, negate(S::ONE)), to, tol)
-        {
-            return axis;
+        for sign in [S::ONE, negate(S::ONE)] {
+            let axis = scale(axis, sign);
+            for p in [
+                Some(axis),
+                try_normalize(add(axis, from)),
+                try_normalize(add(axis, to)),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !nearly_equal(p, from, tol)
+                    && !nearly_equal(p, to, tol)
+                    && !is_antipodal_pair(p, from, tol)
+                    && !is_antipodal_pair(p, to, tol)
+                    && distance_to_ring(p, vertices) > tol
+                {
+                    return Some(p);
+                }
+            }
         }
     }
-    vertices.first().copied().unwrap_or(from)
+    None
 }
 
 fn geodesic_edge_crossings<S: Real>(
@@ -255,25 +240,33 @@ fn geodesic_edge_crossings<S: Real>(
     to: [S; 3],
     vertices: &[[S; 3]],
     tol: S,
-) -> usize {
-    let n = vertices.len();
-    let mut count = 0usize;
-    for i in 0..n {
+) -> Result<usize, GeodesicRegionError> {
+    let normal = try_normalize(cross(from, to)).ok_or_else(unresolved)?;
+    // Assign points on the path plane to the positive half-space. Crossings
+    // through vertices count once; tangencies count twice or zero.
+    let height = |p| {
+        let h = dot(normal, p);
+        if h.abs() <= tol {
+            S::ZERO
+        } else {
+            h
+        }
+    };
+    let mut count = 0;
+    for i in 0..vertices.len() {
         let a = vertices[i];
-        let b = vertices[(i + 1) % n];
-        if arcs_properly_cross(from, to, a, b, tol) {
-            count += 1;
+        let b = vertices[(i + 1) % vertices.len()];
+        let ha = height(a);
+        let hb = height(b);
+        if (ha < S::ZERO) != (hb < S::ZERO) {
+            let hit = try_normalize(add(scale(a, hb.abs()), scale(b, ha.abs())))
+                .ok_or_else(unresolved)?;
+            if on_minor_arc(from, to, hit, tol) {
+                count += 1;
+            }
         }
     }
-    count
-}
-
-/// True when open minor arcs `(a,b)` and `(c,d)` cross at an interior point.
-fn arcs_properly_cross<S: Real>(a: [S; 3], b: [S; 3], c: [S; 3], d: [S; 3], tol: S) -> bool {
-    matches!(
-        classify_arc_relation(a, b, c, d, tol),
-        ArcRelation::ProperCrossing
-    )
+    Ok(count)
 }
 
 /// Angular distance from unit point `p` to the minor geodesic arc `(a, b)`.
@@ -289,7 +282,7 @@ pub(crate) fn distance_to_arc<S: Transcendental>(a: [S; 3], b: [S; 3], p: [S; 3]
     }
     let n = scale(ab, S::ONE / ab_norm);
     let height = dot(p, n);
-    let plane_distance = height.abs().asin();
+    let plane_distance = height.abs().min(S::ONE).asin();
     let projected = sub(p, scale(n, height));
     let proj_norm = norm(projected);
     if proj_norm == S::ZERO {
@@ -345,14 +338,6 @@ pub(crate) enum ArcRelation {
     ProperCrossing,
     /// Positive-length shared set (partial, contained, coincident, or reversed).
     Overlap,
-}
-
-impl ArcRelation {
-    /// Relations that invalidate simple-ring / hole / multipolygon topology.
-    #[inline]
-    pub(crate) fn is_improper(self) -> bool {
-        matches!(self, Self::ProperCrossing | Self::Overlap)
-    }
 }
 
 /// Classifies the relation between minor arcs `(a,b)` and `(c,d)`.
@@ -457,26 +442,6 @@ fn coplanar_arc_relation<S: Real>(
     endpoint_contact_relation(a, b, c, d, tol)
 }
 
-/// Classifies arcs, treating expected shared endpoints as non-improper when requested.
-pub(crate) fn arc_relation<S: Real>(
-    a: [S; 3],
-    b: [S; 3],
-    c: [S; 3],
-    d: [S; 3],
-    tol: S,
-    allow_endpoint_contact: bool,
-) -> ArcRelation {
-    let relation = classify_arc_relation(a, b, c, d, tol);
-    if allow_endpoint_contact {
-        match relation {
-            ArcRelation::SharedEndpoint | ArcRelation::EndpointOnEdge => relation,
-            other => other,
-        }
-    } else {
-        relation
-    }
-}
-
 /// Minimum angular distance from `p` to any edge of the ring.
 pub(crate) fn distance_to_ring<S: Transcendental>(p: [S; 3], vertices: &[[S; 3]]) -> S {
     let n = vertices.len();
@@ -490,53 +455,95 @@ pub(crate) fn distance_to_ring<S: Transcendental>(p: [S; 3], vertices: &[[S; 3]]
     best
 }
 
-/// True when the open left-hand interiors of two rings intersect.
-pub(crate) fn left_interiors_overlap<S: Transcendental>(
-    a: &[[S; 3]],
-    a_witness: [S; 3],
-    b: &[[S; 3]],
-    b_witness: [S; 3],
-) -> bool {
+/// A selected side of a simple ring. A polygon intersects the selected outer
+/// side and the unselected sides of its holes.
+#[derive(Clone, Copy)]
+pub(super) struct RingSide<'a, S> {
+    pub vertices: &'a [[S; 3]],
+    pub witness: [S; 3],
+    pub left: bool,
+}
+impl<S: Transcendental> RingSide<'_, S> {
+    fn adjacent_membership(
+        &self,
+        midpoint: [S; 3],
+        normal: [S; 3],
+        tol: S,
+    ) -> Result<[bool; 2], GeodesicRegionError> {
+        for i in 0..self.vertices.len() {
+            let a = self.vertices[i];
+            let b = self.vertices[(i + 1) % self.vertices.len()];
+            let edge_normal = try_normalize(cross(a, b)).ok_or_else(unresolved)?;
+            if norm(cross(normal, edge_normal)) <= tol && on_minor_arc(a, b, midpoint, tol) {
+                let left = (dot(normal, edge_normal) > S::ZERO) == self.left;
+                return Ok([left, !left]);
+            }
+        }
+        if distance_to_ring(midpoint, self.vertices) <= tol {
+            return Err(unresolved());
+        }
+        let inside = point_in_left_region(midpoint, self.vertices, self.witness)? == self.left;
+        Ok([inside, inside])
+    }
+}
+
+/// Examine the two cells adjacent to every boundary subarc in the combined
+/// arrangement. Every nonempty open intersection has such an adjacent cell.
+pub(super) fn regions_overlap<S: Transcendental>(
+    first: &[RingSide<'_, S>],
+    second: &[RingSide<'_, S>],
+) -> Result<bool, GeodesicRegionError> {
     let tol = angular_tolerance::<S>();
-    // Witness of one strictly inside the other ⇒ overlap.
-    if distance_to_ring(a_witness, b) > tol && point_in_left_region(a_witness, b, b_witness) {
-        return true;
-    }
-    if distance_to_ring(b_witness, a) > tol && point_in_left_region(b_witness, a, a_witness) {
-        return true;
-    }
-    // Vertices of one in the open left interior of the other.
-    for &p in a {
-        if distance_to_ring(p, b) <= tol {
-            continue;
-        }
-        if point_in_left_region(p, b, b_witness) {
-            return true;
-        }
-    }
-    for &p in b {
-        if distance_to_ring(p, a) <= tol {
-            continue;
-        }
-        if point_in_left_region(p, a, a_witness) {
-            return true;
-        }
-    }
-    let n = a.len();
-    let m = b.len();
-    for i in 0..n {
-        for j in 0..m {
-            // Transverse crossings force overlapping open interiors. Positive-length
-            // boundary coincidence alone is permitted boundary contact.
-            if matches!(
-                classify_arc_relation(a[i], a[(i + 1) % n], b[j], b[(j + 1) % m], tol),
-                ArcRelation::ProperCrossing
-            ) {
-                return true;
+    for ring in first.iter().chain(second) {
+        for i in 0..ring.vertices.len() {
+            let a = ring.vertices[i];
+            let b = ring.vertices[(i + 1) % ring.vertices.len()];
+            let normal = try_normalize(cross(a, b)).ok_or_else(unresolved)?;
+            let mut cuts = alloc::vec![a, b];
+            for other in first.iter().chain(second) {
+                for j in 0..other.vertices.len() {
+                    let c = other.vertices[j];
+                    let d = other.vertices[(j + 1) % other.vertices.len()];
+                    for p in [c, d] {
+                        if on_minor_arc(a, b, p, tol) {
+                            cuts.push(p);
+                        }
+                    }
+                    if classify_arc_relation(a, b, c, d, tol) == ArcRelation::ProperCrossing {
+                        let p = try_normalize(cross(normal, cross(c, d))).ok_or_else(unresolved)?;
+                        cuts.push(if on_minor_arc(a, b, p, tol) {
+                            p
+                        } else {
+                            scale(p, negate(S::ONE))
+                        });
+                    }
+                }
+            }
+            let angle = |p| norm(cross(a, p)).atan2(dot(a, p));
+            cuts.sort_by(|p, q| {
+                angle(*p)
+                    .partial_cmp(&angle(*q))
+                    .unwrap_or(core::cmp::Ordering::Equal)
+            });
+            cuts.dedup_by(|p, q| nearly_equal(*p, *q, tol));
+            for pair in cuts.windows(2) {
+                let midpoint = try_normalize(add(pair[0], pair[1])).ok_or_else(unresolved)?;
+                let mut filled = [true; 2];
+                for side in first.iter().chain(second) {
+                    let membership = side.adjacent_membership(midpoint, normal, tol)?;
+                    filled[0] &= membership[0];
+                    filled[1] &= membership[1];
+                    if !filled[0] && !filled[1] {
+                        break;
+                    }
+                }
+                if filled[0] || filled[1] {
+                    return Ok(true);
+                }
             }
         }
     }
-    false
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -565,8 +572,8 @@ mod tests {
         let area = signed_solid_angle(&ring);
         assert!((area - core::f64::consts::TAU).abs() < 1e-12);
         let witness = left_interior_witness(&ring).unwrap();
-        assert!(point_in_left_region(v(0.0, 0.0, 1.0), &ring, witness));
-        assert!(!point_in_left_region(v(0.0, 0.0, -1.0), &ring, witness));
+        assert!(point_in_left_region(v(0.0, 0.0, 1.0), &ring, witness).unwrap());
+        assert!(!point_in_left_region(v(0.0, 0.0, -1.0), &ring, witness).unwrap());
     }
 
     #[test]
@@ -590,9 +597,53 @@ mod tests {
             ll(-30.0, 10.0),
         ];
         let witness = left_interior_witness(&ring).unwrap();
-        assert!(point_in_left_region(ll(0.0, 0.0), &ring, witness));
-        assert!(point_in_left_region(ll(180.0, 0.0), &ring, witness));
-        assert!(!point_in_left_region(ll(0.0, 90.0), &ring, witness));
+        assert!(point_in_left_region(ll(0.0, 0.0), &ring, witness).unwrap());
+        assert!(point_in_left_region(ll(180.0, 0.0), &ring, witness).unwrap());
+        assert!(!point_in_left_region(ll(0.0, 90.0), &ring, witness).unwrap());
+    }
+
+    #[test]
+    fn vertex_crossings_and_tangent_contacts() {
+        let ring = [
+            v(1., -1., 1.),
+            v(1., 1., 1.),
+            v(-1., 1., 1.),
+            v(-1., -1., 1.),
+        ];
+        let inside = v(0., 0., 1.);
+        // The meridian through a corner leaves the square at that vertex.
+        assert!(!point_in_left_region(v(2., 2., 1.), &ring, inside).unwrap());
+        // The extended great circle of one edge touches the boundary along that edge.
+        assert_eq!(
+            geodesic_edge_crossings(v(2., -1., 1.), v(-2., -1., 1.), &ring, angular_tolerance())
+                .unwrap()
+                % 2,
+            0
+        );
+        // The direct path to the antipode is undefined; the routed path leaves the square.
+        assert!(!point_in_left_region(v(0., 0., -1.), &ring, inside).unwrap());
+    }
+
+    #[test]
+    fn antipodal_route_avoids_boundary_axis() {
+        let ring = [v(1., 0., 0.), v(0., 1., 0.), v(-1., 0., 0.), v(0., -1., 0.)];
+        let north = v(0., 0., 1.);
+        let south = v(0., 0., -1.);
+        let helper = antipodal_route_helper(north, south, &ring, angular_tolerance()).unwrap();
+        assert!(distance_to_ring(helper, &ring) > angular_tolerance());
+        assert!(!point_in_left_region(south, &ring, north).unwrap());
+    }
+
+    #[test]
+    fn antipodal_threshold_matches_scalar_epsilon() {
+        let tol = angular_tolerance::<f32>();
+        let a = [1_f32, 0., 0.];
+        assert!(is_antipodal_pair(a, [-1., tol * 0.5, 0.], tol));
+        assert!(!is_antipodal_pair(a, [-1., tol * 2., 0.], tol));
+        let tol = angular_tolerance::<f64>();
+        let a = [1_f64, 0., 0.];
+        assert!(is_antipodal_pair(a, [-1., tol * 0.5, 0.], tol));
+        assert!(!is_antipodal_pair(a, [-1., tol * 2., 0.], tol));
     }
 
     #[test]

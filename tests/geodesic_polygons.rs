@@ -790,3 +790,131 @@ fn f32_scalar_hemisphere() {
         PointClassification::Interior
     );
 }
+
+#[test]
+fn thin_rectangle_does_not_invert_membership() {
+    let s = sphere(1.0);
+    let vertices = [
+        (-0.2, -0.00001),
+        (0.2, -0.00001),
+        (0.2, 0.00001),
+        (-0.2, 0.00001),
+    ];
+    for shift in 0..4 {
+        let ring = GeodesicRing::try_new(
+            &s,
+            (0..4).map(|i| {
+                let (x, y) = vertices[(i + shift) % 4];
+                on_sphere(&s, x, y, 1.0)
+            }),
+            InteriorSelection::Oriented,
+        )
+        .unwrap();
+        assert_eq!(
+            ring.classify(&point(0.0, 0.0, 1.0)).unwrap(),
+            PointClassification::Interior
+        );
+        assert_eq!(
+            ring.classify(&on_sphere(&s, 0.0, 0.01, 1.0)).unwrap(),
+            PointClassification::Exterior
+        );
+    }
+}
+
+#[test]
+fn island_inside_hole_is_valid() {
+    let s = sphere(1.0);
+    let cap = |r: f64| {
+        GeodesicRing::try_new(
+            &s,
+            [(-r, -r), (r, -r), (r, r), (-r, r)].map(|(x, y)| on_sphere(&s, x, y, 1.0)),
+            InteriorSelection::Oriented,
+        )
+        .unwrap()
+    };
+    // The old outer witness is just inside the first edge, inside this cavity.
+    let outer = cap(0.5);
+    let hole = cap(0.4999);
+    let island = GeodesicPolygon::try_new(cap(0.4998), []).unwrap();
+    let annulus = GeodesicPolygon::try_new(outer, [hole]).unwrap();
+    let multi = GeodesicMultiPolygon::try_new([annulus, island]).unwrap();
+    assert_eq!(
+        multi.classify(&point(0.0, 0.0, 1.0)).unwrap(),
+        PointClassification::Interior
+    );
+}
+
+#[test]
+fn rejects_vertex_on_nonadjacent_edge() {
+    let s = sphere(1.0);
+    let vertices = [(-1., 0.), (1., 0.), (1., 1.), (0., 0.), (-1., 1.)];
+    assert!(matches!(
+        GeodesicRing::try_new(
+            &s,
+            vertices.map(|(x, y)| on_sphere(&s, x, y, 1.0)),
+            InteriorSelection::Oriented
+        ),
+        Err(GeodesicRegionError::SelfIntersectingRing { .. })
+    ));
+}
+
+#[test]
+fn resolves_nearly_antipodal_edge_above_angular_allowance() {
+    let s = sphere(1.0);
+    let ring = GeodesicRing::try_new(
+        &s,
+        [
+            point(1., 0., 0.),
+            on_sphere(&s, -1., 1e-8, 0.),
+            point(0., 0., 1.),
+        ],
+        InteriorSelection::Oriented,
+    );
+    assert!(ring.is_ok(), "{ring:?}");
+}
+
+#[test]
+fn shared_hole_boundary_accepts_island_but_not_overlapping_fill() {
+    let s = sphere(1.0);
+    let cap = |r: f64| {
+        GeodesicRing::try_new(
+            &s,
+            [(-r, -r), (r, -r), (r, r), (-r, r)].map(|(x, y)| on_sphere(&s, x, y, 1.0)),
+            InteriorSelection::Oriented,
+        )
+        .unwrap()
+    };
+    let annulus = GeodesicPolygon::try_new(cap(0.7), [cap(0.3)]).unwrap();
+    let island = GeodesicPolygon::try_new(cap(0.3), []).unwrap();
+    assert!(GeodesicMultiPolygon::try_new([annulus.clone(), island]).is_ok());
+    let overlapping = GeodesicPolygon::try_new(cap(0.4), []).unwrap();
+    assert!(matches!(
+        GeodesicMultiPolygon::try_new([annulus, overlapping]),
+        Err(GeodesicRegionError::OverlappingComponents { .. })
+    ));
+}
+
+#[test]
+fn f32_thin_region_membership() {
+    let s = Sphere::<(), Axes, Meter, f32>::try_new((), Quantity::new(1.0)).unwrap();
+    let p = |x, y| s.project_radially(&Position::new(x, y, 1.0)).unwrap();
+    let ring = GeodesicRing::try_new(
+        &s,
+        [
+            p(-0.2, -0.0001),
+            p(0.2, -0.0001),
+            p(0.2, 0.0001),
+            p(-0.2, 0.0001),
+        ],
+        InteriorSelection::Oriented,
+    )
+    .unwrap();
+    assert_eq!(
+        ring.classify(&p(0., 0.)).unwrap(),
+        PointClassification::Interior
+    );
+    assert_eq!(
+        ring.classify(&p(0., 0.01)).unwrap(),
+        PointClassification::Exterior
+    );
+}

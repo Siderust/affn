@@ -16,7 +16,8 @@
 //! Consecutive vertices define the **minor** geodesic (great-circle) arc on the
 //! sphere. Vertices are stored as unit radial directions, so poles and
 //! antimeridian crossings need no longitude chart. Antipodal endpoints are
-//! rejected: the minor arc is then undefined.
+//! rejected within `16ε` radians of antipodality: the minor arc is numerically
+//! ambiguous.
 //!
 //! ## Orientation and interior
 //!
@@ -60,7 +61,8 @@
 //! Non-finite inputs, off-surface vertices, insufficient vertices, coincident
 //! consecutive vertices, antipodal edges, self-intersections, and numerically
 //! zero solid angles produce structured [`GeodesicRegionError`] values.
-//! Constructors never panic or silently normalize geometry.
+//! Constructors never panic or silently normalize geometry. Numerically
+//! unresolved topology or query routing returns a recoverable numerical error.
 //!
 //! ## Unsupported models
 //!

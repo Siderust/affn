@@ -8,14 +8,10 @@ use qtty::{Quantity, Real, Transcendental};
 use crate::cartesian::Position;
 use crate::{ReferenceCenter, ReferenceFrame};
 
-use super::classify::{InteriorSelection, PointClassification};
+use super::classify::PointClassification;
 use super::error::GeodesicRegionError;
-use super::kernel::{
-    angular_tolerance, classify_arc_relation, distance_to_ring, left_interiors_overlap,
-};
+use super::kernel::regions_overlap;
 use super::polygon::GeodesicPolygon;
-use super::ring::GeodesicRing;
-use crate::numerical::negate;
 
 /// A multipolygon: one or more disjoint geodesic polygon components.
 ///
@@ -34,8 +30,9 @@ use crate::numerical::negate;
 ///
 /// # Complexity
 ///
-/// Construction checks pairwise component overlap in time quadratic in the
-/// total number of edges. Classification is linear in the total vertex count.
+/// Construction checks pairwise component overlap using boundary subdivisions;
+/// worst-case time is cubic in the total edge count. Classification is linear
+/// in the total vertex count.
 #[derive(Debug, Clone)]
 pub struct GeodesicMultiPolygon<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real = f64>
 {
@@ -74,7 +71,7 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
         }
         for i in 0..components.len() {
             for j in (i + 1)..components.len() {
-                if components_overlap(&components[i], &components[j]) {
+                if regions_overlap(&components[i].sides(), &components[j].sides())? {
                     return Err(GeodesicRegionError::OverlappingComponents {
                         component_a: i,
                         component_b: j,
@@ -131,147 +128,4 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
             Ok(PointClassification::Exterior)
         }
     }
-}
-
-fn components_overlap<C, F, U, S>(
-    a: &GeodesicPolygon<C, F, U, S>,
-    b: &GeodesicPolygon<C, F, U, S>,
-) -> bool
-where
-    C: ReferenceCenter,
-    F: ReferenceFrame,
-    U: LengthUnit,
-    S: Transcendental,
-{
-    // Selected-region witnesses catch complementary / large components that
-    // vertex sampling alone can miss.
-    if selected_interior_intersects(a, b) || selected_interior_intersects(b, a) {
-        return true;
-    }
-    if rings_improperly_intersect(a, b) {
-        return true;
-    }
-    false
-}
-
-fn selected_interior_intersects<C, F, U, S>(
-    source: &GeodesicPolygon<C, F, U, S>,
-    target: &GeodesicPolygon<C, F, U, S>,
-) -> bool
-where
-    C: ReferenceCenter,
-    F: ReferenceFrame,
-    U: LengthUnit,
-    S: Transcendental,
-{
-    let tol = angular_tolerance::<S>();
-    // Outer left witness of source, interpreted in the source selection.
-    let witness = source.outer().left_witness();
-    let source_selects_left = source.outer().interior_selection() == InteriorSelection::Oriented;
-    // Only treat the witness as an interior sample of `source` when that side
-    // is the selected region.
-    if source_selects_left {
-        if distance_to_ring(witness, source.outer().samples()) > tol
-            && matches!(
-                target.classify_direction(witness),
-                PointClassification::Interior
-            )
-        {
-            return true;
-        }
-    } else {
-        // Complement: pick a point known to be in the right-hand region by
-        // testing the antipode of the left witness when it is not near the
-        // boundary, else fall back to vertex-in-interior checks.
-        let anti = [negate(witness[0]), negate(witness[1]), negate(witness[2])];
-        if distance_to_ring(anti, source.outer().samples()) > tol
-            && matches!(
-                target.classify_direction(anti),
-                PointClassification::Interior
-            )
-        {
-            // Confirm `anti` is in the source selected (complement) region.
-            if matches!(
-                source.classify_direction(anti),
-                PointClassification::Interior
-            ) {
-                return true;
-            }
-        }
-    }
-
-    for ring in all_rings(source) {
-        for &p in ring.samples() {
-            if matches!(target.classify_direction(p), PointClassification::Interior) {
-                return true;
-            }
-        }
-        // Hole witnesses of source must not lie in target interiors either
-        // when they belong to the filled region (they are cavities).
-    }
-
-    // Outer selected interiors of the two outer rings must not overlap when
-    // both are Oriented (fast path); Complement is handled via witnesses above.
-    source.outer().interior_selection() == InteriorSelection::Oriented
-        && target.outer().interior_selection() == InteriorSelection::Oriented
-        && source.holes().is_empty()
-        && target.holes().is_empty()
-        && left_interiors_overlap(
-            source.outer().samples(),
-            source.outer().left_witness(),
-            target.outer().samples(),
-            target.outer().left_witness(),
-        )
-}
-
-fn rings_improperly_intersect<C, F, U, S>(
-    a: &GeodesicPolygon<C, F, U, S>,
-    b: &GeodesicPolygon<C, F, U, S>,
-) -> bool
-where
-    C: ReferenceCenter,
-    F: ReferenceFrame,
-    U: LengthUnit,
-    S: Transcendental,
-{
-    let tol = angular_tolerance::<S>();
-    for ring_a in all_rings(a) {
-        let pts_a = ring_a.samples();
-        let n = pts_a.len();
-        for ring_b in all_rings(b) {
-            let pts_b = ring_b.samples();
-            let m = pts_b.len();
-            for i in 0..n {
-                for j in 0..m {
-                    // Shared edges are permitted boundary contact; only
-                    // transverse crossings force overlapping interiors.
-                    if matches!(
-                        classify_arc_relation(
-                            pts_a[i],
-                            pts_a[(i + 1) % n],
-                            pts_b[j],
-                            pts_b[(j + 1) % m],
-                            tol,
-                        ),
-                        super::kernel::ArcRelation::ProperCrossing
-                    ) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
-fn all_rings<C, F, U, S>(
-    polygon: &GeodesicPolygon<C, F, U, S>,
-) -> impl Iterator<Item = &GeodesicRing<C, F, U, S>>
-where
-    C: ReferenceCenter,
-    F: ReferenceFrame,
-    U: LengthUnit,
-    S: Real,
-{
-    core::iter::once(polygon.outer()).chain(polygon.holes().iter())
 }

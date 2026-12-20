@@ -11,8 +11,9 @@ use crate::{ReferenceCenter, ReferenceFrame};
 use super::classify::{InteriorSelection, PointClassification};
 use super::error::GeodesicRegionError;
 use super::kernel::{
-    angular_tolerance, arc_relation, distance_to_ring, is_antipodal_pair, is_degenerate_edge,
-    left_interior_witness, point_in_left_region, signed_solid_angle,
+    angular_tolerance, classify_arc_relation, distance_to_ring, is_antipodal_pair,
+    is_degenerate_edge, left_interior_witness, point_in_left_region, signed_solid_angle,
+    ArcRelation, RingSide,
 };
 use crate::spherical::Sphere;
 
@@ -38,8 +39,7 @@ use crate::spherical::Sphere;
 /// - At least three distinct vertices
 /// - No duplicate consecutive vertices (including closure)
 /// - No degenerate or antipodal edges
-/// - No improper self-intersections (shared endpoints and endpoint-on-edge
-///   contacts are permitted; positive-length overlaps and proper crossings are not)
+/// - Adjacent edges meet only at their common endpoint; non-adjacent edges are disjoint
 /// - Non-zero oriented solid angle and a constructible interior witness
 ///
 /// # Complexity
@@ -79,16 +79,12 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> GeodesicRing
         &self.directions
     }
 
-    /// Cached unit samples used by topology predicates.
-    #[inline]
-    pub(super) fn samples(&self) -> &[[S; 3]] {
-        &self.samples
-    }
-
-    /// Cached left-hand interior witness.
-    #[inline]
-    pub(super) fn left_witness(&self) -> [S; 3] {
-        self.left_witness
+    pub(super) fn side(&self, selected: bool) -> RingSide<'_, S> {
+        RingSide {
+            vertices: &self.samples,
+            witness: self.left_witness,
+            left: (self.interior == InteriorSelection::Oriented) == selected,
+        }
     }
 }
 
@@ -177,10 +173,13 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental>
         point: &Position<C, F, U, S>,
     ) -> Result<PointClassification, GeodesicRegionError> {
         let direction = surface_direction(&self.sphere, point)?;
-        Ok(self.classify_direction(direction.as_array()))
+        self.classify_direction(direction.as_array())
     }
 
-    pub(super) fn classify_direction(&self, point: [S; 3]) -> PointClassification {
+    pub(super) fn classify_direction(
+        &self,
+        point: [S; 3],
+    ) -> Result<PointClassification, GeodesicRegionError> {
         classify_against_ring(point, &self.samples, self.left_witness, self.interior)
     }
 }
@@ -259,8 +258,14 @@ pub(super) fn validate_ring_geometry<F: ReferenceFrame, S: Real>(
             let b = samples[(i + 1) % n];
             let c = samples[j];
             let d = samples[(j + 1) % n];
-            let relation = arc_relation(a, b, c, d, tol, adjacent);
-            if relation.is_improper() {
+            let relation = classify_arc_relation(a, b, c, d, tol);
+            if relation
+                != if adjacent {
+                    ArcRelation::SharedEndpoint
+                } else {
+                    ArcRelation::Disjoint
+                }
+            {
                 return Err(GeodesicRegionError::SelfIntersectingRing {
                     edge_a: i,
                     edge_b: j,
@@ -276,19 +281,19 @@ pub(super) fn classify_against_ring<S: Transcendental>(
     ring: &[[S; 3]],
     witness: [S; 3],
     interior: InteriorSelection,
-) -> PointClassification {
+) -> Result<PointClassification, GeodesicRegionError> {
     let tol = angular_tolerance::<S>();
     if distance_to_ring(point, ring) <= tol {
-        return PointClassification::Boundary;
+        return Ok(PointClassification::Boundary);
     }
-    let in_left = point_in_left_region(point, ring, witness);
+    let in_left = point_in_left_region(point, ring, witness)?;
     let in_oriented = match interior {
         InteriorSelection::Oriented => in_left,
         InteriorSelection::Complement => !in_left,
     };
     if in_oriented {
-        PointClassification::Interior
+        Ok(PointClassification::Interior)
     } else {
-        PointClassification::Exterior
+        Ok(PointClassification::Exterior)
     }
 }

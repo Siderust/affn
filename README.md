@@ -455,12 +455,14 @@ provides validated geodesic rings, polygons with holes, and multipolygons on a
 [`Sphere`](https://docs.rs/affn/latest/affn/spherical/struct.Sphere.html). Edges
 are minor great-circle arcs on unit radial directions, so poles and antimeridian
 crossings need no longitude chart. Point membership uses geodesic crossing
-parity from a cached interior witness (not oriented angle sums alone), so
-regions containing antipodal interior points classify correctly.
-Constructors reject non-finite inputs, antipodal edges, self-intersections,
+parity from a cached interior witness whose offset is bounded by the local
+edge clearance, including vertex crossings and antipodal query paths.
+Constructors reject non-finite inputs, edges within `16ε` radians of
+antipodality (where `ε` is scalar machine epsilon), self-intersections,
 holes whose selected interior is not contained in the outer region, and
-overlapping multipolygon components. Boundary contact between rings is
-permitted; transverse crossings and open-interior overlap are not.
+overlapping multipolygon components. Boundary contact between distinct rings is permitted subject to containment
+and disjoint-interior constraints. Non-adjacent edges of a single ring must
+be disjoint. Multipolygon components may occupy cavities of other components.
 [`InteriorSelection`](https://docs.rs/affn/latest/affn/spherical/region/enum.InteriorSelection.html)
 chooses which complementary spherical region is filled; regions larger than a
 hemisphere are supported. Geometric surface area uses non-negative solid-angle

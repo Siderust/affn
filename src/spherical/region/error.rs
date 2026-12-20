@@ -38,14 +38,14 @@ pub enum GeodesicRegionError {
         /// Index of the edge start vertex.
         index: usize,
     },
-    /// Non-adjacent edges intersect improperly, or adjacent edges overlap.
+    /// Non-adjacent edges meet, or adjacent edges meet beyond their shared vertex.
     SelfIntersectingRing {
         /// First edge index in the intersecting pair.
         edge_a: usize,
         /// Second edge index in the intersecting pair.
         edge_b: usize,
     },
-    /// The oriented ring bounds a region whose solid angle is numerically zero.
+    /// The ring has numerically zero solid angle or no certifiable interior witness.
     DegenerateInterior,
     /// A hole ring was not constructed with [`super::InteriorSelection::Oriented`].
     InvalidHoleInteriorSelection {
