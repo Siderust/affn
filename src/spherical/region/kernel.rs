@@ -30,17 +30,12 @@ use crate::numerical::{epsilon, negate};
 
 /// Machine-epsilon multiple used for angular membership and antipodal tests.
 ///
-/// Sixteen ulps cover a cross product, an `atan2`, and a few subsequent
+/// Sixteen ulps cover the arc-normal calculation and subsequent
 /// comparisons on unit vectors. It is an angular allowance in radians, not a
 /// length tolerance, and is independent of the sphere radius.
 #[inline]
 pub(crate) fn angular_tolerance<S: Real>() -> S {
     S::from_f64(16.0) * epsilon::<S>()
-}
-
-#[inline]
-fn triple<S: Real>(a: [S; 3], b: [S; 3], c: [S; 3]) -> S {
-    dot(a, cross(b, c))
 }
 
 #[inline]
@@ -61,6 +56,15 @@ fn sub<S: Real>(a: [S; 3], b: [S; 3]) -> [S; 3] {
 #[inline]
 fn add<S: Real>(a: [S; 3], b: [S; 3]) -> [S; 3] {
     crate::components::add(a, b)
+}
+
+/// Unnormalized left-hand plane normal of the directed minor arc.
+#[inline]
+fn arc_normal<S: Real>(a: [S; 3], b: [S; 3]) -> [S; 3] {
+    // (a - b) × (a + b) = 2(a × b). For nearby or nearly antipodal unit
+    // directions, one factor is small, so the products being subtracted
+    // shrink with the expected cross product.
+    scale(cross(sub(a, b), add(a, b)), S::from_f64(0.5))
 }
 
 #[inline]
@@ -92,9 +96,11 @@ fn try_normalize<S: Real>(v: [S; 3]) -> Option<[S; 3]> {
 
 /// Left-hand interior angle at `b` on the path `a → b → c`, in `(0, 2π]`.
 fn left_interior_angle<S: Transcendental>(a: [S; 3], b: [S; 3], c: [S; 3]) -> S {
-    let ua = sub(a, scale(b, dot(a, b)));
-    let uc = sub(c, scale(b, dot(c, b)));
-    let mut angle = negate(triple(b, ua, uc)).atan2(dot(ua, uc));
+    // Crossing each tangent with b rotates both by the same quarter turn
+    // in the tangent plane, preserving their oriented angle.
+    let na = arc_normal(a, b);
+    let nc = arc_normal(c, b);
+    let mut angle = negate(dot(b, cross(na, nc))).atan2(dot(na, nc));
     if angle <= S::ZERO {
         angle += S::from_f64(2.0 * core::f64::consts::PI);
     }
@@ -159,7 +165,7 @@ pub(crate) fn left_interior_witness<S: Transcendental>(vertices: &[[S; 3]]) -> O
     for i in 0..n {
         let a = vertices[i];
         let b = vertices[(i + 1) % n];
-        let normal = try_normalize(cross(a, b))?;
+        let normal = try_normalize(arc_normal(a, b))?;
         let mid = try_normalize(add(a, b))?;
         // Stay inside the open ball around the midpoint that meets no other edge.
         let mut clearance = endpoint_distance(a, b, mid);
@@ -241,7 +247,7 @@ fn geodesic_edge_crossings<S: Real>(
     vertices: &[[S; 3]],
     tol: S,
 ) -> Result<usize, GeodesicRegionError> {
-    let normal = try_normalize(cross(from, to)).ok_or_else(unresolved)?;
+    let normal = try_normalize(arc_normal(from, to)).ok_or_else(unresolved)?;
     // Assign points on the path plane to the positive half-space. Crossings
     // through vertices count once; tangencies count twice or zero.
     let height = |p| {
@@ -259,8 +265,24 @@ fn geodesic_edge_crossings<S: Real>(
         let ha = height(a);
         let hb = height(b);
         if (ha < S::ZERO) != (hb < S::ZERO) {
-            let hit = try_normalize(add(scale(a, hb.abs()), scale(b, ha.abs())))
-                .ok_or_else(unresolved)?;
+            let hit = if ha == S::ZERO {
+                a
+            } else if hb == S::ZERO {
+                b
+            } else {
+                // Intersect the two planes. The equivalent weighted endpoint
+                // sum loses precision when a and b are nearly antipodal.
+                // normal × (a × b) = hb·a - ha·b, which points into the
+                // minor arc when ha < 0.
+                let edge_normal = try_normalize(arc_normal(a, b)).ok_or_else(unresolved)?;
+                let axis = arc_normal(normal, edge_normal);
+                let hit = try_normalize(axis).ok_or_else(unresolved)?;
+                if ha < S::ZERO {
+                    hit
+                } else {
+                    scale(hit, negate(S::ONE))
+                }
+            };
             if on_minor_arc(from, to, hit, tol) {
                 count += 1;
             }
@@ -275,7 +297,7 @@ pub(crate) fn distance_to_arc<S: Transcendental>(a: [S; 3], b: [S; 3], p: [S; 3]
     if nearly_equal(a, p, tol) || nearly_equal(b, p, tol) {
         return S::ZERO;
     }
-    let ab = cross(a, b);
+    let ab = arc_normal(a, b);
     let ab_norm = norm(ab);
     if ab_norm == S::ZERO {
         return endpoint_distance(a, b, p);
@@ -297,8 +319,8 @@ pub(crate) fn distance_to_arc<S: Transcendental>(a: [S; 3], b: [S; 3], p: [S; 3]
 }
 
 fn endpoint_distance<S: Transcendental>(a: [S; 3], b: [S; 3], p: [S; 3]) -> S {
-    let da = norm(cross(a, p)).atan2(dot(a, p));
-    let db = norm(cross(b, p)).atan2(dot(b, p));
+    let da = norm(arc_normal(a, p)).atan2(dot(a, p));
+    let db = norm(arc_normal(b, p)).atan2(dot(b, p));
     da.min(db)
 }
 
@@ -307,7 +329,7 @@ pub(crate) fn on_minor_arc<S: Real>(a: [S; 3], b: [S; 3], p: [S; 3], tol: S) -> 
     if nearly_equal(a, p, tol) || nearly_equal(b, p, tol) {
         return true;
     }
-    let ab = cross(a, b);
+    let ab = arc_normal(a, b);
     let ab_norm = norm(ab);
     if ab_norm <= tol {
         return nearly_equal(a, p, tol);
@@ -315,9 +337,9 @@ pub(crate) fn on_minor_arc<S: Real>(a: [S; 3], b: [S; 3], p: [S; 3], tol: S) -> 
     if dot(p, ab).abs() > tol * ab_norm {
         return false;
     }
-    let ap_ab = dot(cross(a, p), ab);
-    let bp_ba = dot(cross(b, p), cross(b, a));
-    ap_ab >= negate(tol) * ab_norm && bp_ba >= negate(tol) * ab_norm
+    let ap_ab = dot(arc_normal(a, p), ab);
+    let pb_ab = dot(arc_normal(p, b), ab);
+    ap_ab >= negate(tol) * ab_norm && pb_ab >= negate(tol) * ab_norm
 }
 
 /// Strict relative-interior membership on the open minor arc `(a, b)`.
@@ -348,8 +370,8 @@ pub(crate) fn classify_arc_relation<S: Real>(
     d: [S; 3],
     tol: S,
 ) -> ArcRelation {
-    let n1 = cross(a, b);
-    let n2 = cross(c, d);
+    let n1 = arc_normal(a, b);
+    let n2 = arc_normal(c, d);
     let n1n = norm(n1);
     let n2n = norm(n2);
     if n1n <= tol || n2n <= tol {
@@ -473,7 +495,7 @@ impl<S: Transcendental> RingSide<'_, S> {
         for i in 0..self.vertices.len() {
             let a = self.vertices[i];
             let b = self.vertices[(i + 1) % self.vertices.len()];
-            let edge_normal = try_normalize(cross(a, b)).ok_or_else(unresolved)?;
+            let edge_normal = try_normalize(arc_normal(a, b)).ok_or_else(unresolved)?;
             if norm(cross(normal, edge_normal)) <= tol && on_minor_arc(a, b, midpoint, tol) {
                 let left = (dot(normal, edge_normal) > S::ZERO) == self.left;
                 return Ok([left, !left]);
@@ -498,7 +520,7 @@ pub(super) fn regions_overlap<S: Transcendental>(
         for i in 0..ring.vertices.len() {
             let a = ring.vertices[i];
             let b = ring.vertices[(i + 1) % ring.vertices.len()];
-            let normal = try_normalize(cross(a, b)).ok_or_else(unresolved)?;
+            let normal = try_normalize(arc_normal(a, b)).ok_or_else(unresolved)?;
             let mut cuts = alloc::vec![a, b];
             for other in first.iter().chain(second) {
                 for j in 0..other.vertices.len() {
@@ -510,7 +532,8 @@ pub(super) fn regions_overlap<S: Transcendental>(
                         }
                     }
                     if classify_arc_relation(a, b, c, d, tol) == ArcRelation::ProperCrossing {
-                        let p = try_normalize(cross(normal, cross(c, d))).ok_or_else(unresolved)?;
+                        let p = try_normalize(cross(normal, arc_normal(c, d)))
+                            .ok_or_else(unresolved)?;
                         cuts.push(if on_minor_arc(a, b, p, tol) {
                             p
                         } else {
@@ -519,7 +542,7 @@ pub(super) fn regions_overlap<S: Transcendental>(
                     }
                 }
             }
-            let angle = |p| norm(cross(a, p)).atan2(dot(a, p));
+            let angle = |p| norm(arc_normal(a, p)).atan2(dot(a, p));
             cuts.sort_by(|p, q| {
                 angle(*p)
                     .partial_cmp(&angle(*q))
@@ -584,6 +607,17 @@ mod tests {
         let off = v(-1.0, -1.0, 0.0);
         assert!(on_minor_arc(a, b, on, 1e-12));
         assert!(!on_minor_arc(a, b, off, 1e-12));
+    }
+
+    #[test]
+    fn nearly_antipodal_arc_midpoint_distance_stays_within_angular_tolerance() {
+        let a = v(2.0, 1.0, 2.0);
+        let gap = 1e-8;
+        // Perturb the antipode along the orthogonal direction (-2, 2, 1).
+        let b = v(-2.0 - 2.0 * gap, -1.0 + 2.0 * gap, -2.0 + gap);
+        let midpoint = try_normalize(add(a, b)).unwrap();
+        let distance = distance_to_arc(a, b, midpoint);
+        assert!(distance <= angular_tolerance::<f64>(), "{distance:e} rad");
     }
 
     #[test]

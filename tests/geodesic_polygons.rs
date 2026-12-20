@@ -4,7 +4,9 @@
 //! hemisphere solid angles (`2π`), and explicit geometric constructions. They
 //! are not taken from the implementation under test.
 
-use affn::qtty::{unit::Meter, Quantity};
+use affn::cartesian::Direction;
+use affn::ops::Rotation3;
+use affn::qtty::{unit::Meter, Quantity, Transcendental};
 use affn::spherical::region::{
     GeodesicMultiPolygon, GeodesicPolygon, GeodesicRegionError, GeodesicRing, InteriorSelection,
     PointClassification,
@@ -871,6 +873,72 @@ fn resolves_nearly_antipodal_edge_above_angular_allowance() {
         InteriorSelection::Oriented,
     );
     assert!(ring.is_ok(), "{ring:?}");
+}
+
+fn check_rotated_nearly_antipodal_edges<S: Transcendental>(gaps: [S; 2]) {
+    let s = Sphere::<(), Axes, Meter, S>::try_new((), Quantity::new(S::ONE)).unwrap();
+    let cast = S::from_f64;
+    let on_surface = |[x, y, z]: [S; 3]| s.project_radially(&Position::new(x, y, z)).unwrap();
+    for (axis, angle) in [
+        ([1.0, 2.0, 3.0], 0.7),
+        ([-3.0, 1.0, 2.0], -1.1),
+        ([2.0, -4.0, 1.0], 2.3),
+    ] {
+        let rotation =
+            Rotation3::from_axis_angle(axis.map(cast), Quantity::new(cast(angle))).unwrap();
+        let vertex = |v| on_surface(rotation.apply_array(v));
+        for gap in gaps {
+            let ring = GeodesicRing::try_new(
+                &s,
+                [
+                    vertex([S::ONE, S::ZERO, S::ZERO]),
+                    vertex([cast(-1.0), gap, S::ZERO]),
+                    vertex([S::ZERO, S::ZERO, S::ONE]),
+                ],
+                InteriorSelection::Oriented,
+            )
+            .unwrap();
+            let [a, b, c] = core::array::from_fn(|i| ring.vertex_directions()[i].as_array());
+            // A positive combination lies on the minor arc of the stored endpoints.
+            // Normalize their sum before forming the second, asymmetric combination.
+            let midpoint = Direction::<Axes, S>::from_array(core::array::from_fn(|i| a[i] + b[i]))
+                .unwrap()
+                .as_array();
+            for sample in [midpoint, core::array::from_fn(|i| a[i] + midpoint[i])] {
+                assert_eq!(
+                    ring.classify(&on_surface(sample)).unwrap(),
+                    PointClassification::Boundary,
+                    "axis {axis:?}, angle {angle}, antipodal gap {gap}"
+                );
+            }
+            for (offset, expected) in [
+                (0.01, PointClassification::Interior),
+                (-0.01, PointClassification::Exterior),
+            ] {
+                let query = on_surface(core::array::from_fn(|i| midpoint[i] + cast(offset) * c[i]));
+                assert_eq!(
+                    ring.classify(&query).unwrap(),
+                    expected,
+                    "axis {axis:?}, angle {angle}, antipodal gap {gap}, offset {offset}"
+                );
+            }
+            assert_eq!(
+                ring.classify(&on_surface(midpoint.map(|x| S::ZERO - x)))
+                    .unwrap(),
+                PointClassification::Exterior
+            );
+        }
+    }
+}
+
+#[test]
+fn rotated_nearly_antipodal_boundaries_f32() {
+    check_rotated_nearly_antipodal_edges([1e-4_f32, 64.0 * f32::EPSILON]);
+}
+
+#[test]
+fn rotated_nearly_antipodal_boundaries_f64() {
+    check_rotated_nearly_antipodal_edges([1e-8_f64, 64.0 * f64::EPSILON]);
 }
 
 #[test]
