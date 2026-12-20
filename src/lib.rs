@@ -130,8 +130,8 @@
 //! `affn` is `no_std`-compatible. Feature flags:
 //!
 //! - **`std`** (default): enables the Rust standard library and implies `alloc`.
-//! - **`alloc`**: enables heap-backed APIs such as [`interpolation`],
-//!   [`spherical::region`], and `serde` helpers that need `String`.
+//! - **`alloc`**: enables heap-backed Hermite tables and spherical geodesic
+//!   regions. Enable `serde` separately for serialization.
 //! - **neither**: pure `core`-only geometry (no heap).
 //!
 //! ```sh
@@ -149,6 +149,11 @@
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
+
+// The host test harness uses its own formatting and allocation facilities.
+#[cfg(all(test, not(feature = "std")))]
+#[macro_use]
+extern crate std;
 
 // Allow the crate to refer to itself as `::affn::` for derive macro compatibility
 extern crate self as affn;

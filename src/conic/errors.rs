@@ -55,5 +55,4 @@ impl fmt::Display for ConicValidationError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for ConicValidationError {}
+impl core::error::Error for ConicValidationError {}

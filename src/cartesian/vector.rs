@@ -522,6 +522,7 @@ pub type Force<F, U, S = f64> = Vector<F, U, S>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::string::ToString;
     // Import the derive
     use crate::DeriveReferenceFrame as ReferenceFrame;
     use qtty::unit::{Kilometer, Meter, Second};
