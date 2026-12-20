@@ -3,8 +3,8 @@
 /// Classification of a surface point relative to a geodesic region.
 ///
 /// Boundary membership uses the documented angular round-off allowance of the
-/// region constructors. Points within that allowance of any geodesic edge,
-/// including vertices, are [`PointClassification::Boundary`].
+/// region constructors. Points within that allowance of the region boundary
+/// are [`PointClassification::Boundary`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PointClassification {
@@ -14,6 +14,18 @@ pub enum PointClassification {
     Boundary,
     /// Strictly outside the selected region.
     Exterior,
+}
+
+/// Intersection of two closed geodesic regions on the same sphere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RegionRelation {
+    /// The regions share no points within the angular allowance.
+    Disjoint,
+    /// The regions meet, but their open interiors are disjoint.
+    Touching,
+    /// The open interiors intersect, including containment and equality.
+    Overlapping,
 }
 
 /// Selects which of the two regions bounded by an oriented ring is the interior.

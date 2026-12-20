@@ -238,9 +238,13 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Transcendental> Sp
         let from = self.surface_direction(from, "geodesic_distance")?;
         let to = self.surface_direction(to, "geodesic_distance")?;
         let angle = from.angular_separation(&to).value();
+        Ok(self.arc_length(angle)?)
+    }
+
+    pub(super) fn arc_length(&self, angle: S) -> Result<Quantity<U, S>, NumericalError> {
         let distance = self.radius * angle;
         if !distance.value().is_finite() || (angle != S::ZERO && distance.value() == S::ZERO) {
-            return Err(NumericalError::OutOfRange.into());
+            return Err(NumericalError::OutOfRange);
         }
         Ok(distance)
     }
