@@ -4,6 +4,98 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-20
+### BREAKING CHANGE
+- Multipolygon classification treats shared segments
+with filled regions on both sides as interior. Use component
+classification when working with individual polygon boundaries.
+- use PositionError for checked distances and line of sight,
+radians for spherical angular separation, and checked conic constructors.
+Replace removed scalar aliases, raw wrappers, and planar and rotation
+entry points with the typed methods.
+- public quantities now use qtty 0.10. Downstream crates
+that pass quantities across the affn boundary must align their qtty
+versions. Generic conic callers use the shape's associated Scalar type
+for eccentricity and orientation.
+- Cartesian Position/Vector/Direction and planar types gain an
+optional trailing scalar parameter. Default remains f64. Affine operators on
+exact scalars inherit qtty Quantity overflow semantics. Unsigned negation is
+unavailable at compile time.
+- affn now re-exports qtty 0.9. Downstream code must
+import unit markers from `affn::qtty::unit` instead of
+`affn::qtty::units`, and generic `to_unit::<U2>()` callers must name a
+unit whose quantity kind matches the source unit.
+- Use new for planar and Cartesian direction construction
+and ellipsoidal position construction, from_cartesian for geodetic inverse
+conversion, line_of_sight for sight lines, and unary negation for Cartesian
+vectors. Angular Serde payloads require canonical coordinates. Hermite
+interpolation reports invalid segment widths and non-finite evaluations.
+- Translation construction, checked transformation
+operations, and radial position construction return Result. Use a typed
+BasisChange for rotational matrix and covariance transforms.
+- Specify the destination frame on BlockDiagRotation6
+and use try_from_matrix for externally supplied coefficients.
+- Spherical and ellipsoidal coordinates expose typed
+accessors instead of mutable fields. Angular constructors can return
+numerical errors, and parameterized position payloads must supply the
+center parameters.
+- Use FrameTransform for passive vector mapping,
+relabel_frame_unchecked for metadata-only operations, and checked
+constructors for rotation matrices and Cartesian unit directions.
+
+### Feat
+- **geometry**: add spherical region predicates and distances (#72)
+- **geometry**: add spherical region predicates and distances
+- **geometry**: add typed geodesic polygons and multipolygons (#70)
+- **geometry**: add typed geodesic polygons and multipolygons
+- **geometry**: add quaternion SLERP and typed rotation interpolation (#69)
+- **geometry**: add quaternion SLERP and typed rotation interpolation
+- **geometry**: add typed generic reference surfaces (#68)
+- **geometry**: add typed generic reference surfaces
+- **geometry**: consolidate typed 3D rotation representations (#67)
+- **geometry**: consolidate typed 3D rotation representations
+- **geometry**: complete scalar geometry with qtty 0.10 (#65)
+- **geometry**: complete scalar geometry with qtty 0.10
+- **geometry**: generalize affine geometry over qtty scalar representations (#63)
+- **geometry**: generalize Cartesian and planar types over qtty scalars
+- **algebra**: carry qtty scalars in affine primitives (#55)
+- **algebra**: carry qtty scalars in affine primitives
+
+### Fix
+- **release**: synchronize the embedded consumer lockfile
+- **geometry**: resolve overlaps after indeterminate subarcs
+- **geometry**: stabilize nearly antipodal geodesic edges
+- **geometry**: harden geodesic topology and numerical predicates
+- **geometry**: correct geodesic region topology and area
+- **geometry**: harden quaternion SLERP numerical evidence
+- **ci**: restore changelog for governance checks
+- **geometry**: preserve subnormal rotation conversions
+- **geometry**: finalize scalar-generic transform integration
+- **governance**: support trusted PR status reporting (#64)
+- **governance**: support trusted PR status reporting
+- **ci**: restore changelog owned by Commitizen releases
+- **geometry**: harden scalar contracts and generalize transforms
+- **geometry**: distinguish active rotation from basis changes (#54)
+- **geometry**: enforce finite offsets and typed covariance maps
+- **matrix**: validate and type block-diagonal rotations
+- **geometry**: preserve rotation and reference invariants
+- **geometry**: distinguish active rotation from basis changes
+- **geometry**: return recoverable numerical errors (#52)
+- **geometry**: reconcile numerical error handling with shared arithmetic
+- **geometry**: return recoverable numerical errors
+
+### Refactor
+- **api**: simplify and harmonize public geometry and interoperability contracts (#66)
+- **api**: harmonize geometry and interpolation contracts
+- **api**: consolidate public geometry and interoperability contracts (#56)
+- **interpolation**: locate a knot or segment in one search
+- **api**: consolidate public geometry and interoperability contracts
+- **geometry**: share dimension-generic affine arithmetic (#51)
+- **geometry**: share dimension-generic affine arithmetic
+
+### Perf
+- **matrix**: reuse the multiplication kernel for congruence
+
 ## [0.12.2] - 2026-12-12
 ### Fix
 - **release**: transition synchronized versions to native Commitizen updates

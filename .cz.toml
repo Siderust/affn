@@ -2,7 +2,7 @@
 name = "cz_conventional_commits"
 allowed_prefixes = []
 version_provider = "commitizen"
-version = "0.12.2"
+version = "0.13.0"
 version_files = ["Cargo.toml:^version = ", "Cargo.toml:^affn-derive = ", "affn-derive/Cargo.toml:^version = "]
 version_scheme = "semver2"
 tag_format = "v$version"
