@@ -21,6 +21,10 @@ pub enum GeodesicRegionError {
     CenterMismatch(CenterParamsMismatchError),
     /// Sphere radii or center parameters are incompatible across region parts.
     IncompatibleSphere,
+    /// The closed union covers the sphere and has no boundary to measure.
+    EmptyBoundary,
+    /// The angular radius of a spherical cap is outside `[0, π]`.
+    InvalidCapRadius,
     /// Fewer than three vertices remain after rejecting duplicates.
     InsufficientVertices,
     /// Consecutive vertices coincide within the angular round-off allowance.
@@ -89,6 +93,8 @@ impl fmt::Display for GeodesicRegionError {
                     "geodesic region parts use incompatible sphere radii or centers"
                 )
             }
+            Self::EmptyBoundary => write!(f, "the region has no boundary"),
+            Self::InvalidCapRadius => write!(f, "cap radius must be between zero and π radians"),
             Self::InsufficientVertices => {
                 write!(f, "geodesic ring requires at least three distinct vertices")
             }

@@ -1,11 +1,15 @@
-//! Build geodesic polygons with holes and disconnected components, then
-//! classify surface points as interior, boundary, or exterior.
+//! Build a geodesic multipolygon with a hole and a disconnected island.
+//! Classify surface points, measure boundary distance, and test cap intersection.
 //!
 //! Requires the `alloc` feature (enabled by default).
 
-use affn::qtty::{unit::Meter, Quantity};
+use affn::qtty::{
+    unit::{Meter, Radian},
+    Quantity,
+};
 use affn::spherical::region::{
     GeodesicMultiPolygon, GeodesicPolygon, GeodesicRing, InteriorSelection, PointClassification,
+    SphericalCap,
 };
 use affn::spherical::Sphere;
 use affn::{DeriveReferenceFrame, Position};
@@ -73,7 +77,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(multi.classify(&south_pole)?, PointClassification::Interior);
     assert_eq!(multi.classify(&equator)?, PointClassification::Boundary);
 
-    println!("hole + island multipolygon classifications ok");
+    // The pole is in the open hole, so its signed distance is positive.
+    let hole_distance = multi.signed_distance(&north_pole)?;
+    assert!(hole_distance.value() > 0.0);
+    assert!(multi.signed_distance(&south_pole)?.value() < 0.0);
+
+    // Both caps have the same angular radius. Only the southern cap meets
+    // the multipolygon because the northern cap fits inside the hole.
+    let angle = Quantity::<Radian>::new(0.1);
+    let north_cap = SphericalCap::try_new(&sphere, &north_pole, angle)?;
+    let south_cap = SphericalCap::try_new(&sphere, &south_pole, angle)?;
+    assert!(!multi.intersects_cap(&north_cap)?);
+    assert!(multi.intersects_cap(&south_cap)?);
+
+    println!("Distance from the north pole to the hole edge: {hole_distance}");
     Ok(())
 }
 

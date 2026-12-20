@@ -4,7 +4,7 @@
 //! - [`Direction<F>`]: spherical **direction** (frame-only, no center)
 //! - [`Sphere<C, F, U>`]: reference surface with an explicit positive radius
 //! - [`region`] (`alloc`): geodesic rings, polygons, and multipolygons on a
-//!   [`Sphere`], with interior/boundary/exterior point classification
+//!   [`Sphere`], with point classification, boundary distances, and intersection
 //!
 //! # Ellipsoidal surface extension
 //!

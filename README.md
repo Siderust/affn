@@ -466,8 +466,15 @@ be disjoint. Multipolygon components may occupy cavities of other components.
 [`InteriorSelection`](https://docs.rs/affn/latest/affn/spherical/region/enum.InteriorSelection.html)
 chooses which complementary spherical region is filled; regions larger than a
 hemisphere are supported. Geometric surface area uses non-negative solid-angle
-magnitudes (`R² Σ |Ω_i|` for multipolygons). Point queries return interior,
-boundary, or exterior classification. See example `18_geodesic_polygons`.
+magnitudes (`R² Σ |Ω_i|` for multipolygons).
+
+Polygons and multipolygons support point classification, shortest boundary
+distance, signed distance, and intersection queries. Distances use the
+sphere's length unit and are negative inside for signed queries. The boundary
+of a multipolygon excludes shared edges wherever both sides are filled.
+Region relations distinguish contact from interior overlap, including
+containment. A closed `SphericalCap` takes an angular radius in radians and
+includes tangency. See example `18_geodesic_polygons`.
 
 ## Built-In Astro Frames (optional)
 

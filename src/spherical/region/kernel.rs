@@ -21,6 +21,9 @@
 //! - [O'Rourke, *Computational Geometry in C*](https://doi.org/10.1017/CBO9780511804120),
 //!   point-in-polygon by crossing parity.
 
+use alloc::vec::Vec;
+use core::ops::ControlFlow;
+
 use super::error::GeodesicRegionError;
 use crate::NumericalError;
 use qtty::{Real, Transcendental};
@@ -293,27 +296,41 @@ fn geodesic_edge_crossings<S: Real>(
 
 /// Angular distance from unit point `p` to the minor geodesic arc `(a, b)`.
 pub(crate) fn distance_to_arc<S: Transcendental>(a: [S; 3], b: [S; 3], p: [S; 3]) -> S {
-    let tol = angular_tolerance::<S>();
-    if nearly_equal(a, p, tol) || nearly_equal(b, p, tol) {
-        return S::ZERO;
+    match try_normalize(arc_normal(a, b)) {
+        Some(normal) => BoundaryArc { a, b, normal }.distance(p),
+        None => endpoint_distance(a, b, p),
     }
-    let ab = arc_normal(a, b);
-    let ab_norm = norm(ab);
-    if ab_norm == S::ZERO {
-        return endpoint_distance(a, b, p);
+}
+
+/// A boundary subarc retains its parent plane when it is split by a contact.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BoundaryArc<S> {
+    a: [S; 3],
+    b: [S; 3],
+    normal: [S; 3],
+}
+
+impl<S: Transcendental> BoundaryArc<S> {
+    fn try_new(a: [S; 3], b: [S; 3]) -> Result<Self, GeodesicRegionError> {
+        let normal = try_normalize(arc_normal(a, b)).ok_or_else(unresolved)?;
+        Ok(Self { a, b, normal })
     }
-    let n = scale(ab, S::ONE / ab_norm);
-    let height = dot(p, n);
-    let plane_distance = height.abs().min(S::ONE).asin();
-    let projected = sub(p, scale(n, height));
-    let proj_norm = norm(projected);
-    if proj_norm == S::ZERO {
-        return endpoint_distance(a, b, p);
-    }
-    let foot = scale(projected, S::ONE / proj_norm);
-    if on_minor_arc(a, b, foot, tol) {
-        plane_distance
-    } else {
+
+    pub(super) fn distance(self, p: [S; 3]) -> S {
+        let Self { a, b, normal } = self;
+        // The orthogonal projection picks the nearest point of the supporting
+        // circle. If it lies outside the arc, an endpoint is the closest point.
+        // atan2 retains precision near both zero and π/2.
+        let tangent = cross(p, normal);
+        let horizontal = norm(tangent);
+        if horizontal != S::ZERO {
+            let foot = cross(normal, tangent.map(|value| value / horizontal));
+            if dot(arc_normal(a, foot), normal) >= S::ZERO
+                && dot(arc_normal(foot, b), normal) >= S::ZERO
+            {
+                return dot(p, normal).abs().atan2(horizontal);
+            }
+        }
         endpoint_distance(a, b, p)
     }
 }
@@ -486,6 +503,10 @@ pub(super) struct RingSide<'a, S> {
     pub left: bool,
 }
 impl<S: Transcendental> RingSide<'_, S> {
+    pub(super) fn contains_direction(&self, point: [S; 3]) -> Result<bool, GeodesicRegionError> {
+        Ok(point_in_left_region(point, self.vertices, self.witness)? == self.left)
+    }
+
     fn adjacent_membership(
         &self,
         midpoint: [S; 3],
@@ -504,9 +525,28 @@ impl<S: Transcendental> RingSide<'_, S> {
         if distance_to_ring(midpoint, self.vertices) <= tol {
             return Err(unresolved());
         }
-        let inside = point_in_left_region(midpoint, self.vertices, self.witness)? == self.left;
+        let inside = self.contains_direction(midpoint)?;
         Ok([inside, inside])
     }
+}
+
+fn edges<S: Copy>(vertices: &[[S; 3]]) -> impl Iterator<Item = ([S; 3], [S; 3])> + Clone + '_ {
+    let iter = vertices.iter().copied();
+    iter.clone().zip(iter.cycle().skip(1))
+}
+
+pub(super) fn boundaries_meet<S: Transcendental>(
+    first: &[RingSide<'_, S>],
+    second: &[RingSide<'_, S>],
+) -> bool {
+    let tol = angular_tolerance::<S>();
+    let mut first = first.iter().flat_map(|ring| edges(ring.vertices));
+    let second = second.iter().flat_map(|ring| edges(ring.vertices));
+    first.any(|(a, b)| {
+        second
+            .clone()
+            .any(|(c, d)| classify_arc_relation(a, b, c, d, tol) != ArcRelation::Disjoint)
+    })
 }
 
 /// Examine the two cells adjacent to every boundary subarc in the combined
@@ -515,58 +555,112 @@ pub(super) fn regions_overlap<S: Transcendental>(
     first: &[RingSide<'_, S>],
     second: &[RingSide<'_, S>],
 ) -> Result<bool, GeodesicRegionError> {
+    let found = visit_subarcs(&[first, second], |arc, midpoint, tol| {
+        let first = adjacent_region_membership(first, arc, midpoint, tol)?;
+        if first[0] || first[1] {
+            let second = adjacent_region_membership(second, arc, midpoint, tol)?;
+            if (first[0] && second[0]) || (first[1] && second[1]) {
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        Ok(ControlFlow::Continue(()))
+    })?;
+    Ok(found.is_break())
+}
+
+/// The closed union includes all input boundaries. A subarc remains on the
+/// union boundary exactly when at least one adjacent open cell is unfilled.
+pub(super) fn union_boundary<S: Transcendental>(
+    components: &[&[RingSide<'_, S>]],
+) -> Result<Vec<BoundaryArc<S>>, GeodesicRegionError> {
+    if let [single] = components {
+        return single
+            .iter()
+            .flat_map(|ring| edges(ring.vertices))
+            .map(|(a, b)| BoundaryArc::try_new(a, b))
+            .collect();
+    }
+    let mut boundary = Vec::new();
+    let _ = visit_subarcs(components, |arc, midpoint, tol| {
+        let mut filled = [false; 2];
+        for component in components {
+            let adjacent = adjacent_region_membership(component, arc, midpoint, tol)?;
+            filled[0] |= adjacent[0];
+            filled[1] |= adjacent[1];
+            if filled[0] && filled[1] {
+                return Ok(ControlFlow::Continue(()));
+            }
+        }
+        boundary.push(arc);
+        Ok(ControlFlow::Continue(()))
+    })?;
+    Ok(boundary)
+}
+
+fn adjacent_region_membership<S: Transcendental>(
+    sides: &[RingSide<'_, S>],
+    arc: BoundaryArc<S>,
+    midpoint: [S; 3],
+    tol: S,
+) -> Result<[bool; 2], GeodesicRegionError> {
+    let mut filled = [true; 2];
+    for side in sides {
+        let membership = side.adjacent_membership(midpoint, arc.normal, tol)?;
+        filled[0] &= membership[0];
+        filled[1] &= membership[1];
+        if !filled[0] && !filled[1] {
+            break;
+        }
+    }
+    Ok(filled)
+}
+
+fn visit_subarcs<S: Transcendental>(
+    components: &[&[RingSide<'_, S>]],
+    mut visit: impl FnMut(BoundaryArc<S>, [S; 3], S) -> Result<ControlFlow<()>, GeodesicRegionError>,
+) -> Result<ControlFlow<()>, GeodesicRegionError> {
     let tol = angular_tolerance::<S>();
-    for ring in first.iter().chain(second) {
-        for i in 0..ring.vertices.len() {
-            let a = ring.vertices[i];
-            let b = ring.vertices[(i + 1) % ring.vertices.len()];
-            let normal = try_normalize(arc_normal(a, b)).ok_or_else(unresolved)?;
-            let mut cuts = alloc::vec![a, b];
-            for other in first.iter().chain(second) {
-                for j in 0..other.vertices.len() {
-                    let c = other.vertices[j];
-                    let d = other.vertices[(j + 1) % other.vertices.len()];
-                    for p in [c, d] {
-                        if on_minor_arc(a, b, p, tol) {
-                            cuts.push(p);
-                        }
-                    }
-                    if classify_arc_relation(a, b, c, d, tol) == ArcRelation::ProperCrossing {
-                        let p = try_normalize(cross(normal, arc_normal(c, d)))
-                            .ok_or_else(unresolved)?;
-                        cuts.push(if on_minor_arc(a, b, p, tol) {
-                            p
-                        } else {
-                            scale(p, negate(S::ONE))
-                        });
-                    }
+    let arcs = components
+        .iter()
+        .flat_map(|rings| rings.iter().flat_map(|ring| edges(ring.vertices)));
+    for (a, b) in arcs.clone() {
+        let normal = BoundaryArc::try_new(a, b)?.normal;
+        let mut cuts = alloc::vec![a, b];
+        for (c, d) in arcs.clone() {
+            for p in [c, d] {
+                if on_minor_arc(a, b, p, tol) {
+                    cuts.push(p);
                 }
             }
-            let angle = |p| norm(arc_normal(a, p)).atan2(dot(a, p));
-            cuts.sort_by(|p, q| {
-                angle(*p)
-                    .partial_cmp(&angle(*q))
-                    .unwrap_or(core::cmp::Ordering::Equal)
-            });
-            cuts.dedup_by(|p, q| nearly_equal(*p, *q, tol));
-            for pair in cuts.windows(2) {
-                let midpoint = try_normalize(add(pair[0], pair[1])).ok_or_else(unresolved)?;
-                let mut filled = [true; 2];
-                for side in first.iter().chain(second) {
-                    let membership = side.adjacent_membership(midpoint, normal, tol)?;
-                    filled[0] &= membership[0];
-                    filled[1] &= membership[1];
-                    if !filled[0] && !filled[1] {
-                        break;
-                    }
-                }
-                if filled[0] || filled[1] {
-                    return Ok(true);
-                }
+            if classify_arc_relation(a, b, c, d, tol) == ArcRelation::ProperCrossing {
+                let p = try_normalize(cross(normal, arc_normal(c, d))).ok_or_else(unresolved)?;
+                cuts.push(if on_minor_arc(a, b, p, tol) {
+                    p
+                } else {
+                    scale(p, negate(S::ONE))
+                });
+            }
+        }
+        let angle = |p| norm(arc_normal(a, p)).atan2(dot(a, p));
+        cuts.sort_by(|p, q| {
+            angle(*p)
+                .partial_cmp(&angle(*q))
+                .unwrap_or(core::cmp::Ordering::Equal)
+        });
+        cuts.dedup_by(|p, q| nearly_equal(*p, *q, tol));
+        for pair in cuts.windows(2) {
+            let midpoint = try_normalize(add(pair[0], pair[1])).ok_or_else(unresolved)?;
+            let arc = BoundaryArc {
+                a: pair[0],
+                b: pair[1],
+                normal,
+            };
+            if visit(arc, midpoint, tol)?.is_break() {
+                return Ok(ControlFlow::Break(()));
             }
         }
     }
-    Ok(false)
+    Ok(ControlFlow::Continue(()))
 }
 
 #[cfg(test)]
