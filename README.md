@@ -43,6 +43,7 @@ both paths so Cargo resolves them to the same types.
 | `scalar-rational` | Exact `Rational32` / `Rational64` scalars via qtty |
 | `serde` | Serde support (implies `alloc`) |
 | `astro` | Optional astronomical frame catalogue |
+| `faer` | Optional explicit conversions to `faer` matrices (implies `alloc`) |
 
 Choose the command for your target:
 
@@ -83,6 +84,7 @@ and run an isolated consumer on Cortex-M and RISC-V.
 | `ops`, `transform` | Operators implement active geometry. Typed transforms map between reference contexts. Application of a translation changes points while free vectors and directions depend only on the rotational part of the map. |
 | `interpolation` | Piecewise cubic Hermite values and derivatives in one reference context. |
 | `conic` | Validated conic shapes and oriented geometry with no propagation or epoch semantics. |
+| `faer_interop` | Optional explicit conversions between typed geometry and `faer` matrices. Frame, center and unit tags are caller-retained. |
 
 Planar and Cartesian coordinates share component arithmetic and use qtty for
 dimensional and scalar operations. Ordinary exact arithmetic inherits qtty's

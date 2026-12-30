@@ -29,6 +29,7 @@ jobs:
       - run: cargo check --no-default-features
       - run: cargo check --no-default-features --features alloc
       - run: cargo check --no-default-features --features std
+      - run: cargo check --locked --no-default-features --features alloc,faer
 
   fmt:
     name: Format
@@ -61,6 +62,7 @@ jobs:
       - run: cargo test --doc --all-features
       - run: cargo test --locked --no-default-features --all-targets
       - run: cargo test --locked --no-default-features --features alloc,serde,astro,scalar-rational --all-targets
+      - run: cargo test --locked --no-default-features --features faer --test faer_interop
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --no-default-features
 
   embedded:

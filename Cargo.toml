@@ -17,16 +17,18 @@ name = "affn"
 
 [features]
 default = ["std"]
-std = ["alloc", "qtty/std"]
+std = ["alloc", "qtty/std", "faer?/std"]
 alloc = ["qtty/alloc"]
 serde = ["dep:serde", "alloc", "qtty/serde"]
 astro = ["qtty/astro"]
 scalar-rational = ["qtty/scalar-rational"]
+faer = ["dep:faer", "alloc"]
 
 [dependencies]
 affn-derive = { version = "0.13.0", path = "affn-derive" }
 qtty = { version = "0.10", default-features = false, features = ["cross-unit-ops"] }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
+faer = { version = "0.24", default-features = false, optional = true }
 
 [dev-dependencies]
 criterion = "0.8"
@@ -48,3 +50,7 @@ required-features = ["alloc"]
 [[example]]
 name = "18_geodesic_polygons"
 required-features = ["alloc"]
+
+[[example]]
+name = "20_faer_interop"
+required-features = ["faer"]
