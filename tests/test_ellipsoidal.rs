@@ -670,3 +670,94 @@ fn ecef_greenwich_round_trip() {
     assert!((back.longitude().value() - p.longitude().value()).abs() < 1e-10);
     assert!((back.ellipsoidal_height().value() - p.ellipsoidal_height().value()).abs() < 0.001);
 }
+
+fn check_proj_fixture<F: HasEllipsoid + ReferenceFrameTrait>(
+    [longitude, latitude, height]: [f64; 3],
+    xyz: [f64; 3],
+) {
+    type Center = LocalCenter;
+    let geodetic =
+        Position::<Center, F, Meter>::new(longitude * DEG, latitude * DEG, height * M).unwrap();
+    let actual = geodetic.to_cartesian::<Meter>().unwrap();
+    // At the largest fixture radius, 1 µm is over 100 f64 ulps in metres.
+    for (actual, expected) in actual.as_array().iter().zip(xyz) {
+        assert!((actual.value() - expected).abs() <= 1e-6);
+    }
+
+    let reference =
+        affn::cartesian::Position::<Center, F, Meter>::from_array_origin(xyz.map(Meters::new));
+    let inverse = Position::<Center, F, Meter>::from_cartesian(&reference).unwrap();
+    // Longitude is ill-conditioned near the pole. These fixtures are at
+    // least 0.001° away, with sub-millimetre inverse height tolerance.
+    assert!((inverse.longitude().value() - longitude).abs() <= 1e-9);
+    assert!((inverse.latitude().value() - latitude).abs() <= 1e-9);
+    assert!((inverse.ellipsoidal_height().value() - height).abs() <= 1e-4);
+}
+
+#[test]
+fn geodetic_conversion_matches_proj_fixtures() {
+    // pyproj 3.8.0 / PROJ 9.8.1. Generate with
+    // Transformer.from_pipeline("+proj=cart +ellps=WGS84").transform(lon, lat, h)
+    // using degrees and metres. For the custom oblate body use
+    // "+proj=cart +a=3396190 +b=3376200". This operation uses no grids.
+    for (llh, xyz) in [
+        (
+            [17.756_201_513_2, 45.393_519_204_2, 133.12],
+            [
+                4_272_922.155_229_079,
+                1_368_283.059_731_294,
+                4_518_261.350_188_623,
+            ],
+        ),
+        (
+            [-122.3, -37.4, -430.0],
+            [
+                -2_710_668.941_172_35,
+                -4_287_854.261_498_475,
+                -3_852_491.916_669_054,
+            ],
+        ),
+        (
+            [179.99, 89.999, 400_000.0],
+            [
+                -118.675_294_753_544,
+                0.020_712_746_553,
+                6_756_752.313_209_542,
+            ],
+        ),
+        (
+            [121.5, -12.0, 35_786_000.0],
+            [
+                -21_549_749.143_420_734,
+                35_165_994.496_893_324,
+                -8_757_730.298_833_936,
+            ],
+        ),
+    ] {
+        check_proj_fixture::<GeodFrame>(llh, xyz);
+    }
+
+    #[derive(Debug, Copy, Clone)]
+    struct OblateBody;
+
+    impl Ellipsoid for OblateBody {
+        const A: f64 = 3_396_190.0;
+        const F: f64 = (Self::A - 3_376_200.0) / Self::A;
+    }
+
+    #[derive(Debug, Copy, Clone, ReferenceFrame)]
+    struct OblateFrame;
+
+    impl HasEllipsoid for OblateFrame {
+        type Ellipsoid = OblateBody;
+    }
+
+    check_proj_fixture::<OblateFrame>(
+        [23.5, -42.25, 25_000.0],
+        [
+            2_328_528.507_839_759,
+            1_012_473.010_658_045,
+            -2_279_503.619_849_18,
+        ],
+    );
+}

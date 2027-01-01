@@ -46,3 +46,37 @@ fn typed_positions_keep_center_parameters_through_translation_and_conversion() {
     assert_eq!(cartesian.x(), planar.x());
     assert_eq!(cartesian.y(), planar.y());
 }
+
+#[test]
+fn seeded_affine_identities_and_dot_products_match_raw_integer_arithmetic() {
+    // xorshift32 with a fixed, nonzero seed. Restrict coordinates to [-512, 511]
+    // so sums, differences and six-term dot products are exact in i32.
+    let mut state = 0x6a09_e667_u32;
+    let mut component = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state & 1023) as i32 - 512
+    };
+
+    fn check<const N: usize>(component: &mut impl FnMut() -> i32) {
+        for _ in 0..128 {
+            let origin = core::array::from_fn(|_| component());
+            let first = core::array::from_fn(|_| component());
+            let second = core::array::from_fn(|_| component());
+            let origin = Point::<(), Meter, N, i32>::from_values(origin);
+            let u = Vector::<(), Meter, N, i32>::from_values(first);
+            let v = Vector::<(), Meter, N, i32>::from_values(second);
+
+            assert_eq!(((origin + u) + v) - origin, u + v);
+            assert_eq!((origin + u) - u, origin);
+            let dot: i32 = first.into_iter().zip(second).map(|(a, b)| a * b).sum();
+            assert_eq!(u.try_dot_exact(v).unwrap().value(), dot);
+        }
+    }
+
+    check::<1>(&mut component);
+    check::<2>(&mut component);
+    check::<3>(&mut component);
+    check::<6>(&mut component);
+}
