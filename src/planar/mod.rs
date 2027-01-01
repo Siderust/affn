@@ -273,6 +273,9 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
     }
 
     /// Computes a displacement after checking that both positions use the same center parameters.
+    ///
+    /// Component subtraction follows the scalar's ordinary arithmetic semantics.
+    /// For recoverable numerical validation of distances, use [`Self::try_distance_to`].
     pub fn checked_sub(
         &self,
         rhs: &Self,
@@ -370,6 +373,22 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Exact> Position<C,
             .try_sub_exact(rhs.xy)
             .map(|delta| Vector::from_array(delta.components()))
             .map_err(ExactPositionDifferenceError::Arithmetic)
+    }
+}
+
+impl<C: ReferenceCenter<Params = ()>, F: ReferenceFrame, U: LengthUnit, S: Real>
+    Position<C, F, U, S>
+{
+    /// Computes the Euclidean distance between two points in the same static
+    /// center, frame, and unit.
+    ///
+    /// Like the magnitude of the displacement, this follows the scalar's
+    /// arithmetic semantics and can yield a non-finite floating-point result.
+    /// Use [`Self::try_distance_to`] for numeric validation or runtime centers.
+    #[inline]
+    #[must_use]
+    pub fn distance_to(&self, other: &Self) -> Quantity<U, S> {
+        (self - other).magnitude()
     }
 }
 

@@ -93,6 +93,14 @@ through geometry operations. Ellipsoidal conversion takes an explicit
 destination length unit because the frame's ellipsoid fixes the physical scale.
 See the [scalar contract](doc/scalar-algebra.md).
 
+For Cartesian and planar positions with a static center (`C::Params = ()`),
+`a.distance_to(&b)` gives the displacement magnitude with the same unit and
+scalar. It follows the scalar's arithmetic semantics. Use `try_distance_to`
+to check for non-finite inputs, out-of-range results, or mismatched runtime
+centers. `checked_sub` checks center compatibility and otherwise uses ordinary
+subtraction. Spherical chord distance uses `try_distance_to` because converting
+spherical coordinates to Cartesian can fail.
+
 ## Quick Start
 
 Add the dependency:
@@ -128,6 +136,7 @@ let b = Position::<Origin, World, Meter>::new(3.0, 4.0, 0.0);
 // Position - Position -> Displacement
 let d: Displacement<World, Meter> = b - a;
 assert!((d.magnitude().value() - 5.0).abs() < 1e-12);
+assert_eq!(a.distance_to(&b), d.magnitude());
 
 // Position + Displacement -> Position
 let c = a + d;
