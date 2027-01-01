@@ -300,6 +300,8 @@ where
     ///
     /// Both positions must use the same runtime center parameters. Reports
     /// conversion errors and differences or distances outside the scalar range.
+    /// Cartesian conversion validates the spherical coordinates even for static
+    /// centers, so chord distance remains fallible.
     pub fn try_distance_to(
         &self,
         other: &Self,

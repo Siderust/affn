@@ -408,6 +408,99 @@ impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C
 // Geometric Operations
 // =============================================================================
 
+impl<C: ReferenceCenter<Params = ()>, F: ReferenceFrame, U: LengthUnit, S: Real>
+    Position<C, F, U, S>
+{
+    /// Computes the Euclidean distance between two positions in the same static
+    /// center, frame, and unit. The result retains unit `U` and scalar `S`.
+    ///
+    /// Like the magnitude of the displacement, this follows the scalar's
+    /// arithmetic semantics and can yield a non-finite floating-point result.
+    /// Use [`Self::try_distance_to`] for numeric validation or runtime centers.
+    ///
+    /// ```
+    /// use affn::{cartesian::Position, DeriveReferenceCenter, DeriveReferenceFrame};
+    /// use affn::qtty::{unit::Meter, Quantity};
+    ///
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    /// struct Origin;
+    /// #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// struct World;
+    ///
+    /// type Point = Position<Origin, World, Meter, f32>;
+    /// let a = Point::new(0.0, 0.0, 0.0);
+    /// let b = Point::new(3.0, 4.0, 0.0);
+    /// let distance: Quantity<Meter, f32> = a.distance_to(&b);
+    /// assert_eq!(distance.value(), 5.0);
+    /// ```
+    ///
+    /// A parameterized center requires runtime compatibility checks.
+    ///
+    /// ```compile_fail,E0599
+    /// use affn::{cartesian::Position, DeriveReferenceCenter, DeriveReferenceFrame};
+    /// use affn::qtty::unit::Meter;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    /// # #[center(params = u32)]
+    /// # struct Site;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// # struct World;
+    /// let a = Position::<Site, World, Meter>::new_with_params(1, 0.0, 0.0, 0.0);
+    /// let b = Position::<Site, World, Meter>::new_with_params(2, 0.0, 0.0, 0.0);
+    /// let _ = a.distance_to(&b);
+    /// ```
+    ///
+    /// Both positions must use the same center type.
+    ///
+    /// ```compile_fail,E0308
+    /// use affn::{cartesian::Position, DeriveReferenceCenter, DeriveReferenceFrame};
+    /// use affn::qtty::unit::Meter;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    /// # struct Origin;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    /// # struct OtherOrigin;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// # struct World;
+    /// let a = Position::<Origin, World, Meter>::new(0.0, 0.0, 0.0);
+    /// let b = Position::<OtherOrigin, World, Meter>::new(0.0, 0.0, 0.0);
+    /// let _ = a.distance_to(&b);
+    /// ```
+    ///
+    /// Both positions must use the same frame.
+    ///
+    /// ```compile_fail,E0308
+    /// use affn::{cartesian::Position, DeriveReferenceCenter, DeriveReferenceFrame};
+    /// use affn::qtty::unit::Meter;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    /// # struct Origin;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// # struct World;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// # struct OtherWorld;
+    /// let a = Position::<Origin, World, Meter>::new(0.0, 0.0, 0.0);
+    /// let b = Position::<Origin, OtherWorld, Meter>::new(0.0, 0.0, 0.0);
+    /// let _ = a.distance_to(&b);
+    /// ```
+    ///
+    /// Both positions must use the same unit.
+    ///
+    /// ```compile_fail,E0308
+    /// use affn::{cartesian::Position, DeriveReferenceCenter, DeriveReferenceFrame};
+    /// use affn::qtty::unit::{Kilometer, Meter};
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceCenter)]
+    /// # struct Origin;
+    /// # #[derive(Debug, Copy, Clone, DeriveReferenceFrame)]
+    /// # struct World;
+    /// let a = Position::<Origin, World, Meter>::new(0.0, 0.0, 0.0);
+    /// let b = Position::<Origin, World, Kilometer>::new(0.0, 0.0, 0.0);
+    /// let _ = a.distance_to(&b);
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn distance_to(&self, other: &Self) -> Quantity<U, S> {
+        (self - other).magnitude()
+    }
+}
+
 impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Real> Position<C, F, U, S> {
     /// Computes the distance from the reference center.
     #[inline]
@@ -549,11 +642,12 @@ forward_ref_binop_rhs! {
 }
 
 impl<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit, S: Scalar> Position<C, F, U, S> {
-    /// Checked subtraction that returns `Err` instead of panicking when
-    /// center parameters don't match.
+    /// Computes the displacement from `other` to `self` after checking that
+    /// the center parameters match. Static centers always pass this check.
     ///
-    /// This is the safe alternative to the `Sub` operator (`pos_a - pos_b`).
-    /// For centers with `Params = ()`, this always succeeds.
+    /// Component subtraction follows the scalar's ordinary arithmetic semantics.
+    /// For recoverable numerical validation of distances, use
+    /// [`Position::try_distance_to`].
     #[inline]
     pub fn checked_sub(
         &self,

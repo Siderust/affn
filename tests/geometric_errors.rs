@@ -562,3 +562,41 @@ fn direction_separation_resolves_small_angles_in_radians() {
     let spherical_angle: Quantity<Radian, f32> = equator.angular_separation(&east);
     assert!((spherical_angle.value() - core::f32::consts::FRAC_PI_2).abs() <= f32::EPSILON);
 }
+
+#[test]
+fn static_distances_agree_with_displacements_across_scalar_ranges() {
+    type Cartesian32 = cartesian::Position<Center, Frame, Meter, f32>;
+    type Planar64 = planar::Position<Center, Frame, Meter, f64>;
+
+    let origin = Cartesian32::new(0.0, 0.0, 0.0);
+    assert_eq!(origin.distance_to(&origin).value(), 0.0);
+    for scale in [f32::MIN_POSITIVE, 1.0, f32::MAX / 16.0] {
+        let target = Cartesian32::new(2.0 * scale, 3.0 * scale, 6.0 * scale);
+        let distance = origin.distance_to(&target);
+        assert_eq!(distance, (origin - target).magnitude());
+        // The 2-3-6 right-angled components have norm 7, independently of scale.
+        assert!((distance.value() / scale - 7.0).abs() <= 8.0 * f32::EPSILON);
+    }
+
+    let origin = Planar64::new(0.0, 0.0);
+    assert_eq!(origin.distance_to(&origin).value(), 0.0);
+    for scale in [f64::MIN_POSITIVE, 1.0, f64::MAX / 16.0] {
+        let target = Planar64::new(3.0 * scale, 4.0 * scale);
+        let distance = origin.distance_to(&target);
+        assert_eq!(distance, (origin - target).magnitude());
+        assert!((distance.value() / scale - 5.0).abs() <= 8.0 * f64::EPSILON);
+    }
+}
+
+#[test]
+fn ordinary_distance_and_center_checked_sub_use_scalar_arithmetic() {
+    let a = Point::new(-f64::MAX, 0.0, 0.0);
+    let b = Point::new(f64::MAX, 0.0, 0.0);
+
+    assert_eq!(a.distance_to(&b).value(), f64::INFINITY);
+    assert_eq!(a.checked_sub(&b).unwrap().x().value(), f64::NEG_INFINITY);
+    assert!(matches!(
+        a.try_distance_to(&b),
+        Err(PositionError::Numerical(NumericalError::OutOfRange))
+    ));
+}
