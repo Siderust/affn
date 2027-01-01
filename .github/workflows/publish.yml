@@ -29,7 +29,7 @@ permissions:
 jobs:
   publish:
     if: '!inputs.github_release_only'
-    uses: Siderust/DevOps/.github/workflows/publish-cargo.yml@6ddee29aa41cb47074868feb06c815bde622e97c
+    uses: Siderust/DevOps/.github/workflows/publish-cargo.yml@9fc91c889fd502520eb6db9b8917b58f7a3b330c
     with:
       release-branch: main
       rust-toolchain: '1.99.0'
@@ -46,9 +46,9 @@ jobs:
     if: always() && !cancelled() && (needs.publish.result == 'success' || inputs.github_release_only)
     permissions:
       contents: write
-    uses: Siderust/DevOps/.github/workflows/publish-github-release.yml@6ddee29aa41cb47074868feb06c815bde622e97c
+    uses: Siderust/DevOps/.github/workflows/publish-github-release.yml@9fc91c889fd502520eb6db9b8917b58f7a3b330c
     with:
-      devops-ref: 6ddee29aa41cb47074868feb06c815bde622e97c
+      devops-ref: 9fc91c889fd502520eb6db9b8917b58f7a3b330c
       required-packages: affn-derive affn
       release-tag: ${{ inputs.release_tag || github.ref_name }}
       recovery-commit: ${{ inputs.release_commit }}
