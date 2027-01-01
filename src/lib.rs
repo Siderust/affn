@@ -132,6 +132,9 @@
 //! - **`std`** (default): enables the Rust standard library and implies `alloc`.
 //! - **`alloc`**: enables heap-backed Hermite tables and spherical geodesic
 //!   regions. Enable `serde` separately for serialization.
+//! - **`faer`**: optional explicit conversions to `faer` matrices. Implies
+//!   `alloc`. Frame, center and unit tags stay on the `affn` side of the
+//!   boundary.
 //! - **neither**: pure `core`-only geometry (no heap).
 //!
 //! ```sh
@@ -205,6 +208,10 @@ pub mod matrix3;
 
 // Frame-tagged 6×6 matrix and block-diagonal rotation helper
 pub mod matrix6;
+
+// Optional explicit conversions to and from faer matrices
+#[cfg(feature = "faer")]
+pub mod faer_interop;
 
 // Re-export derive macros from affn-derive
 // Named with Derive prefix to avoid conflicts with trait names

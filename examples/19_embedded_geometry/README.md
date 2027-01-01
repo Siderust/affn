@@ -27,8 +27,9 @@ Physical hardware, ESP32, and other toolchains or targets remain unverified.
 Core-only firmware has no global allocator. Hermite tables and geodesic
 regions require `alloc`, including for callers with fixed-size input arrays.
 Rotation SLERP is a separate fixed-size operation and remains available in
-core. Geodesic regions use a sphere. Ellipsoidal geodesic regions and a
-`faer` integration are currently unavailable. Ellipsoidal coordinate
+core. Geodesic regions use a sphere. Ellipsoidal geodesic regions remain
+unavailable. The optional `faer` feature is a host or `alloc` conversion
+boundary and is outside this firmware matrix. Ellipsoidal coordinate
 conversions are part of core.
 
 The workload uses the same typed API across profiles. Affn delegates real
